@@ -5,10 +5,9 @@
   what it may mean and the proposed next action. Consult the user before another
   architecture round; test-progress updates alone are insufficient.
 - Do a single line of work yourself, in the main checkout, where the user can
-  see it; delegate only independent work that runs in parallel, even when a
-  skill or playbook says delegation is mandatory. The user cannot see what a
-  subagent does. Use a separate worktree only for work that needs real
-  isolation, such as parallel writers.
+  see it; delegate only independent work that runs in parallel. The user
+  cannot see what a subagent does. Use a separate worktree only for work that
+  needs real isolation, such as parallel writers.
 - The user runs git. Use only read-only git commands (status, log, diff, show)
   unless the user explicitly permits more for a task. Never commit, stage,
   reset, rebase, push, pull, stash or switch branches otherwise; if git is in a
@@ -145,7 +144,8 @@
   or control flow. Fix what is behavior- and architecture-preserving; record
   questionable mechanisms for discussion rather than changing them during
   cleanup. This review is the agent's own; do not spawn a reviewer for it. A
-  thorough review uses the `interrogate` skill.
+  multi-model review is `/emd:interrogate`, run only when the user asks for
+  it.
 - A class or module over 1,000 lines is a prompt to evaluate it, not a limit: if
   it is legitimate, with no major code smell or tech debt, it stays and can keep
   growing.
@@ -153,9 +153,7 @@
   concise API docstrings and useful implementation comments in code.
 - Before starting work, and after every compaction, reread this file, the
   decisions relevant to the work and the unfinished tasks. Do not rely only on
-  the conversation summary. After a compaction, invoke the `pstack:poteto-mode`
-  skill again and follow it: the matched playbook's checklist, the review of
-  every diff before reporting a step done, and its rules for replies.
+  the conversation summary.
 - Use the agent's checklist for multi-step work; update it as work completes,
   revisit it after interruptions and reconcile it before the final response.
   Use `TASK.md` only when persistence is genuinely needed or requested.
