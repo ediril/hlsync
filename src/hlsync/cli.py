@@ -2783,7 +2783,7 @@ def _diff(
                         file=output,
                         flush=True,
                     )
-                _print_hidden_summary(hidden, output)
+                _print_hidden_summary(hidden, arguments, output)
                 if pending:
                     print(
                         f"Resume: {_resume_command(arguments, pending[-1].path)}",
@@ -2846,15 +2846,10 @@ def _diff(
         raise SelectionError(f"file selector '{selector.pattern}' matched no paths")
     if displayed_count == 0:
         print(f"  nothing to {direction}", file=output, flush=True)
-    _print_hidden_summary(hidden, output)
+    _print_hidden_summary(hidden, arguments, output)
 
 
-_HIDDEN_DIFF_HINTS = {
-    "excluded": "-x or -I",
-    "remote-excluded": "-x",
-    "remote-only": "-a",
-    "local-only": "-a",
-}
+_HIDDEN_DIFF_CATEGORIES = ("excluded", "remote-excluded", "remote-only", "local-only")
 
 
 def _diff_entry_visible(
@@ -2886,15 +2881,28 @@ def _hidden_diff_category(entry: ComparisonEntry) -> str | None:
     return None
 
 
-def _print_hidden_summary(hidden: dict[str, int], output: TextIO) -> None:
+def _print_hidden_summary(
+    hidden: dict[str, int],
+    arguments: argparse.Namespace,
+    output: TextIO,
+) -> None:
+    """Count the hidden rows, then name each option that would reveal some."""
     if not hidden:
         return
-    parts = ", ".join(
-        f"{hidden[category]} {category} (try using {_HIDDEN_DIFF_HINTS[category]})"
-        for category in _HIDDEN_DIFF_HINTS
+    counts = ", ".join(
+        f"{hidden[category]} {category}"
+        for category in _HIDDEN_DIFF_CATEGORIES
         if category in hidden
     )
-    print(f"Not shown: {parts}", file=output, flush=True)
+    hints = []
+    if "excluded" in hidden or "remote-excluded" in hidden:
+        hints.append("-x shows exclusions")
+    if "remote-only" in hidden and not arguments.pull and not arguments.prune:
+        hints.append("-p previews deleting remote-only")
+    if "remote-only" in hidden or "local-only" in hidden:
+        hints.append("-a shows everything")
+    print(f"Not shown: {counts}", file=output, flush=True)
+    print(f"  {' · '.join(hints)}", file=output, flush=True)
 
 
 def _format_transfer(

@@ -32,13 +32,23 @@ before results print. Redirected output contains only the results.
 
 By default, diff shows only what the matching push or pull would do: uploads,
 updates, deletions, and conflicts, under their folder headings. A final
-`Not shown:` line counts what was hidden. Widen the view with:
+`Not shown:` line counts what was hidden, and the line under it names each
+option that would show some of it:
+
+```text
+Not shown: 11 excluded, 3 remote-excluded, 3 remote-only
+  -x shows exclusions · -p previews deleting remote-only · -a shows everything
+```
 
 ```console
 hlsync diff -x      # also show excluded paths (--excluded)
-hlsync diff -I      # compare locally excluded paths as included (--include-excluded)
+hlsync diff -p      # preview deleting remote-only paths (--prune)
 hlsync diff -a      # show everything, including unchanged and kept paths (--all)
+hlsync diff -I      # compare locally excluded paths as included (--include-excluded)
 ```
+
+Name paths to narrow any of these, for example `hlsync diff -p privacy.php` to
+preview deleting one remote-only file.
 Recursive diff keeps file-browser order in both views: directories and their
 indented contents appear before files at the parent level.
 Rows without status markers retain blank status columns so names stay aligned.

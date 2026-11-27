@@ -676,7 +676,10 @@ def test_cli_shallow_scope_and_recursive_defaults_over_ftps(
     output, _ = invoke(["diff"])
     assert "child.txt" in output and "keep.txt" not in output
     assert "orphan" not in output
-    assert output.endswith("Not shown: 1 remote-only (try using -a)\n")
+    assert output.endswith(
+        "Not shown: 1 remote-only\n"
+        "  -p previews deleting remote-only · -a shows everything\n"
+    )
     assert visited == [".", "nested"]
     output, _ = invoke(["diff", "-p"])
     assert "child.txt" in output and "keep.txt" in output

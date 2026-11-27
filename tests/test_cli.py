@@ -1228,7 +1228,9 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
     assert "node_modules" not in push_comparison[1]
     assert "same.txt" not in push_comparison[1]
     assert "debug.log" not in push_comparison[1]
-    assert push_comparison[1].endswith("Not shown: 1 excluded (try using -x or -I)\n")
+    assert push_comparison[1].endswith(
+        "Not shown: 1 excluded\n  -x shows exclusions\n"
+    )
     shown_exclusions = invoke(["diff", "-x"], store)
     assert " x     debug.log\n" in shown_exclusions[1]
     assert "Not shown" not in shown_exclusions[1]
@@ -1264,7 +1266,9 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
     kept_comparison = invoke(["diff"], store, terminal_output=True)
     assert "Options:" not in kept_comparison[2]
     assert "deployed.html" not in kept_comparison[1]
-    assert "remote-only (try using -a)\n" in kept_comparison[1]
+    assert "-p previews deleting remote-only · -a shows everything\n" in (
+        kept_comparison[1]
+    )
     retained_line = (
         "   \033[38;5;30mr\033[0m "
         "\033[38;5;30mdeployed.html\033[0m\n"
@@ -1801,7 +1805,7 @@ def test_remote_rules_are_declarative_sync_boundaries(tmp_path, monkeypatch) -> 
     assert comparison[1] == " #   future-dir/ ▸\n"
     assert listed == ["."]
     assert invoke(["diff"], store)[1] == (
-        "  nothing to push\nNot shown: 1 remote-excluded (try using -x)\n"
+        "  nothing to push\nNot shown: 1 remote-excluded\n  -x shows exclusions\n"
     )
     listed.clear()
 
