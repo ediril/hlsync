@@ -103,6 +103,12 @@ Servers that support MLSD return a whole folder, with exact sizes and times, in
 one request. Without MLSD, HLSync reads the folder with LIST and then asks for
 each file's size and time separately, two requests per file, so a folder of
 several hundred files can take a minute. HLSync reports this after connecting,
-and `hlsync connect` reports it too. vsFTPd has no MLSD support at all;
-servers such as ProFTPD and Pure-FTPd provide it, so ask your host whether
-another FTP server is available. Push's remote scan has the same cost.
+and `hlsync connect` reports it too. Push's remote scan has the same cost.
+
+vsFTPd has no MLSD support at all. Pure-FTPd and ProFTPD provide it, and they
+are what shared hosts running cPanel (Pure-FTPd by default), DirectAdmin
+(ProFTPD by default), and Plesk (ProFTPD) use, so most shared hosting is
+already fast. vsFTPd mostly appears on self-managed servers. If you run your
+own server, replace vsFTPd with Pure-FTPd or ProFTPD; both also support MFMT,
+which push uses to set file times. On a host you don't control, ask whether
+another FTP server is available.

@@ -40,6 +40,12 @@ LIST mode includes dotfiles and requires two extra requests per file. Push addit
 requires MFMT (or writable MDTM on vsFTPd) and MDTM read-back to apply and verify
 uploaded-file timestamps.
 
+Shared hosts running cPanel, DirectAdmin, or Plesk use Pure-FTPd or ProFTPD,
+which support MLSD. vsFTPd, common on self-managed servers, has no MLSD, so a
+folder of several hundred files takes about a minute to compare. If you run
+your own server, use Pure-FTPd or ProFTPD instead; see
+[Slow listings](https://github.com/ediril/hlsync/blob/main/docs/diff.md#slow-listings).
+
 SFTP works with any SSH server that offers the SFTP subsystem, such as OpenSSH.
 The server's host key must already be in `~/.ssh/known_hosts`. See
 [SFTP profiles](https://github.com/ediril/hlsync/blob/main/docs/profiles.md#sftp-profiles),
