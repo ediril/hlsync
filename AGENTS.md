@@ -67,6 +67,10 @@
 - Keep the test suite conservative. Every test must protect a distinct,
   load-bearing behavior or failure boundary; avoid exhaustive permutations.
 - Preserve deterministic behavior.
+- In a website, link the site's own CSS, JS and other static files with a
+  version taken from the file's modification time (an `asset()` helper that
+  appends `?v=<mtime>`), so each deploy reaches browsers without stale caches.
+  Before suspecting a cache, check that the change was deployed.
 - Remove duplication by extracting the common pattern into one parameterized
   component, but do not introduce abstractions merely to shorten files or move
   complexity.

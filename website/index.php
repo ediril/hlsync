@@ -67,6 +67,12 @@ function h(string $value): string
 {
     return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
+
+/** A site file's URL with its modification time, so each deploy busts browser caches. */
+function asset(string $path): string
+{
+    return $path . '?v=' . filemtime(__DIR__ . '/' . ltrim($path, '/'));
+}
 ?>
 <!doctype html>
 <html lang="en">
@@ -111,8 +117,8 @@ function h(string $value): string
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=Space+Mono:wght@400;700&amp;display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="assets/site.css">
-    <script src="assets/site.js" defer></script>
+    <link rel="stylesheet" href="<?= h(asset('assets/site.css')) ?>">
+    <script src="<?= h(asset('assets/site.js')) ?>" defer></script>
 </head>
 <body>
     <a class="skip-link" href="#main">Skip to content</a>
