@@ -1231,6 +1231,10 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
     assert push_comparison[1].endswith(
         "Not shown: 1 excluded\n  -x shows exclusions\n"
     )
+    assert invoke(["diff", "."], store)[1].endswith(
+        "Not shown: 1 excluded\n"
+        "  -x shows exclusions · -I includes local exclusions\n"
+    )
     shown_exclusions = invoke(["diff", "-x"], store)
     assert " x     debug.log\n" in shown_exclusions[1]
     assert "Not shown" not in shown_exclusions[1]

@@ -49,6 +49,13 @@ hlsync diff -I      # compare locally excluded paths as included (--include-excl
 
 Name paths to narrow any of these, for example `hlsync diff -p privacy.php` to
 preview deleting one remote-only file.
+
+Naming a path does not lift an exclusion: a file inside an excluded or
+Git-ignored folder stays excluded even when you name its folder. When named
+paths hide excluded files, the footer also offers `-I includes local
+exclusions`. Use it with the same paths, as in
+`hlsync push -I notes/wp-content/mu-plugins/`, or add an include rule so the
+folder always deploys.
 Recursive diff keeps file-browser order in both views: directories and their
 indented contents appear before files at the parent level.
 Rows without status markers retain blank status columns so names stay aligned.

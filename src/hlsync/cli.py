@@ -2897,6 +2897,9 @@ def _print_hidden_summary(
     hints = []
     if "excluded" in hidden or "remote-excluded" in hidden:
         hints.append("-x shows exclusions")
+    # Offered only for named paths: a bare -I would take in every excluded file.
+    if "excluded" in hidden and arguments.pattern_operands:
+        hints.append("-I includes local exclusions")
     if "remote-only" in hidden and not arguments.pull and not arguments.prune:
         hints.append("-p previews deleting remote-only")
     if "remote-only" in hidden or "local-only" in hidden:
