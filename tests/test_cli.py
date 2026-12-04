@@ -88,7 +88,7 @@ def test_gitignore_baseline_and_persisted_profile_overrides(tmp_path, monkeypatc
 
     rules = effective()
     snapshot = {
-        e.path: e for e in snapshot_local(root, rules, include_excluded=True).entries
+        e.path: e for e in snapshot_local(root, rules).entries
     }
     assert snapshot["error.log"].excluded
     assert snapshot["root-only.php"].excluded
@@ -108,7 +108,7 @@ def test_gitignore_baseline_and_persisted_profile_overrides(tmp_path, monkeypatc
     assert invoke(["include", "vendor/keep.php"], store)[0] == 0
     snapshot = {
         e.path: e
-        for e in snapshot_local(root, effective(), include_excluded=True).entries
+        for e in snapshot_local(root, effective()).entries
     }
     assert not snapshot["vendor/keep.php"].excluded
     assert snapshot["vendor/other.php"].excluded
@@ -337,13 +337,12 @@ def test_profile_lifecycle_uses_production_credentials_and_version(
         "  ~     present on both sides; update\n"
         "     r  remote-only; retain\n"
         "  -  r  remote-only; delete with --prune\n"
-        "  -x    locally excluded; delete with --prune\n"
         "  l  local only\n"
         "  r  remote only\n"
         "     blank side column: present on both sides\n"
         "  ?  conflict; destination not older, or type mismatch\n"
         "  =  unchanged file\n"
-        "  x  locally excluded\n"
+        "  x  locally excluded; leave untouched unless -x\n"
         "  #  remotely excluded; leave untouched\n"
         "  /  directory\n"
         "  ▸  contents not inspected\n",
@@ -852,7 +851,7 @@ def test_ordered_exclusion_commands_persist_reinclusion(
         rules,
         directory_progress=visited_local_directories.append,
     )
-    assert [entry.path for entry in snapshot.entries] == [
+    assert [entry.path for entry in snapshot.entries if not entry.excluded] == [
         "docs",
         "node_modules/keep.js",
         "node_modules/package",
@@ -998,7 +997,7 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
             rules,
             selector=None,
             *,
-            include_excluded=False,
+            starts=(PurePosixPath(),),
             traverse_excluded=False,
             artifact_recovery=None,
             artifact_preview=None,
@@ -1052,9 +1051,7 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
                         timestamp_precision_ns=1,
                     )
                 )
-            if include_excluded and (
-                selector is None or selector.matches("src/debug.log")
-            ):
+            if selector is None or selector.matches("src/debug.log"):
                 entries.append(
                     TreeEntry(
                         "src/debug.log",
@@ -1065,7 +1062,6 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
                         excluded=True,
                     )
                 )
-            assert not traverse_excluded or include_excluded
             return TreeSnapshot(tuple(entries))
 
         def list_directory(self, relative_directory, rules, **_):
@@ -1229,18 +1225,17 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
     assert "same.txt" not in push_comparison[1]
     assert "debug.log" not in push_comparison[1]
     assert push_comparison[1].endswith(
-        "Not shown: 1 excluded\n  -x shows exclusions\n"
+        "Not shown: 1 excluded\n  -a shows everything\n"
     )
     assert invoke(["diff", "."], store)[1].endswith(
         "Not shown: 1 excluded\n"
-        "  -x shows exclusions · -I includes local exclusions\n"
+        "  -x includes local exclusions · -a shows everything\n"
     )
-    shown_exclusions = invoke(["diff", "-x"], store)
+    shown_exclusions = invoke(["diff", "-a"], store)
     assert " x     debug.log\n" in shown_exclusions[1]
     assert "Not shown" not in shown_exclusions[1]
-    # Hidden exclusions never hide a deletion that --prune would perform.
-    pruned_exclusions = invoke(["diff", "-p"], store)
-    assert "-x     debug.log\n" in pruned_exclusions[1]
+    # Pruning never deletes an excluded path.
+    assert "debug.log" not in invoke(["diff", "-p"], store)[1]
     assert invoke(["prod", "diff", "same.txt"], store)[1] == (
         "  nothing to push\n"
     )
@@ -1323,7 +1318,7 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
         "\033[38;5;24mnode_modules/ ▸\033[0m"
     ) in colored_comparison[1]
     assert "\033[31m-\033[0m  \033[38;5;30mr\033[0m" in colored_comparison[1]
-    assert "\033[31mdebug.log\033[0m" in colored_comparison[1]
+    assert " \033[90mx\033[0m     \033[90mdebug.log\033[0m" in colored_comparison[1]
     assert "=    same.txt" in colored_comparison[1]
     assert colored_comparison[1].index("node_modules/") < (
         colored_comparison[1].index("src/")
@@ -1384,7 +1379,9 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
     assert "  - " not in dry_push[2]
     dry_pruned_push = invoke(["push", "--dry", "-p"], store)
     assert dry_pruned_push[0] == 0
-    assert "  - src/debug.log\n" in dry_pruned_push[2]
+    # Pruning keeps the excluded remote copy and counts it as skipped.
+    assert "debug.log" not in dry_pruned_push[2]
+    assert dry_pruned_push[1].endswith("Skipped: 1 excluded\n")
     colored_dry_push = invoke(
         ["push", "--dry"],
         store,
@@ -1432,7 +1429,11 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
     # The folder is created first; the files finish in either order.
     assert pushed[0] == "  + src/"
     assert sorted(pushed[1:]) == ["  + src/.env.example", "  + src/main.py"]
-    assert push_result[1] == "Push complete: 3 changes over 2 connections.\n"
+    assert push_result[1] == (
+        "Push complete: 3 changes over 2 connections.\n"
+        "Skipped: 1 excluded\n"
+        "  -x includes local exclusions\n"
+    )
     assert operations[0] == ("mkdir", "src")
     assert sorted(operations[1:]) == [
         ("upload", "src/.env.example", b"KEY=value", 9, False),
@@ -1467,31 +1468,27 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
         ("delete", "orphan-dir", True),
     ]
     operations.clear()
-    retained_exclusion = invoke(["push", "src/debug.log"], store)
-    assert retained_exclusion[0] == 0
-    assert operations == []
-    pruned_exclusion = invoke(["push", "src/debug.log", "-p"], store)
+    # Naming an excluded file and pruning still leaves both copies alone.
+    pruned_exclusion = invoke(["push", "src/debug.log", "-r", "-p"], store)
     assert pruned_exclusion[0] == 0
-    assert snapshot_traversal[-1] is False
-    assert operations == [("delete", "src/debug.log", False)]
-    assert "  - src/debug.log\n" in pruned_exclusion[2]
-    assert pruned_exclusion[1] == "Push complete: 1 change.\n"
-    operations.clear()
-    recursive_pruned_exclusion = invoke(
-        ["push", "src/debug.log", "-r", "-p"],
-        store,
-    )
-    assert recursive_pruned_exclusion[0] == 0
     assert (
         "Options: recursive (-r); prune remote-only paths (-p).\n"
-        in recursive_pruned_exclusion[2]
+        in pruned_exclusion[2]
     )
     assert snapshot_traversal[-1] is False
-    assert operations == [("delete", "src/debug.log", False)]
-    operations.clear()
+    assert operations == []
+    assert pruned_exclusion[1] == (
+        "  Nothing to push.\n"
+        "Skipped: 1 excluded\n"
+        "  -x includes local exclusions\n"
+    )
     retained_push = invoke(["push", "deployed.html"], store)
     assert "Pushing changes..." not in retained_push[2]
-    assert retained_push[1] == "  Nothing to push.\n"
+    assert retained_push[1] == (
+        "  Nothing to push.\n"
+        "Skipped: 1 remote-only\n"
+        "  -p deletes remote-only\n"
+    )
     pull_result = invoke(["pull", "deployed.html"], store)
     assert pull_result[0] == 0
     assert pull_result[2].startswith("Preparing pull for profile 'prod'...\n")
@@ -1587,7 +1584,7 @@ def test_recursive_diff_prunes_locally_excluded_remote_only_directory(
 
     monkeypatch.setattr("hlsync.cli.ExplicitFTPSTransport", RemoteOnlyTransport)
 
-    status, output, error = invoke(["diff", "-r", "-x"], store)
+    status, output, error = invoke(["diff", "-r", "-a"], store)
     assert status == 0, error
     assert listed == ["."]
     assert " x r cache/ ▸\n" in output
@@ -1596,7 +1593,7 @@ def test_recursive_diff_prunes_locally_excluded_remote_only_directory(
     # An explicit descendant inclusion must still allow traversal.
     assert invoke(["include", "cache/keep.txt"], store)[0] == 0
     listed.clear()
-    status, output, error = invoke(["diff", "-r", "-p", "-x"], store)
+    status, output, error = invoke(["diff", "-r", "-p", "-a"], store)
     assert status == 0, error
     assert listed == [".", "cache"]
     assert " x r cache/\n" in output
@@ -1670,7 +1667,7 @@ def test_include_excluded_diffs_excluded_paths_as_included(
     assert output.startswith("  nothing to push\nNot shown: ")
 
     _ListingTransport.listed.clear()
-    status, output, error = invoke(["diff", "-I", "cache"], store)
+    status, output, error = invoke(["diff", "-x", "cache"], store)
     assert status == 0, error
     assert _ListingTransport.listed == ["cache", "cache/sub"]
     assert output == (
@@ -1682,15 +1679,15 @@ def test_include_excluded_diffs_excluded_paths_as_included(
     )
     assert error.startswith(
         "Checking differences for profile 'prod'...\n"
-        "Options: include excluded paths (-I).\n"
+        "Options: include excluded paths (-x).\n"
     )
 
-    assert invoke(["diff", "-I", "cache", "--paged"], store)[1].endswith(
+    assert invoke(["diff", "-x", "cache", "--paged"], store)[1].endswith(
         "Resume: hlsync diff cache --include-excluded --paged --resume cache/sub\n"
     )
 
 
-def test_prune_deletes_excluded_file_only_without_include_excluded(
+def test_prune_deletes_excluded_paths_only_with_include_excluded(
     tmp_path, monkeypatch
 ) -> None:
     store = ConfigurationStore(tmp_path / "configs.json")
@@ -1707,11 +1704,23 @@ def test_prune_deletes_excluded_file_only_without_include_excluded(
     monkeypatch.chdir(workspace)
     assert invoke(["exclude", ".env"], store)[0] == 0
     monkeypatch.setattr(_ListingTransport, "listed", [])
-    monkeypatch.setattr(_ListingTransport, "remote", {".": {".env": "file"}})
+    assert invoke(["exclude", "*.log"], store)[0] == 0
+    monkeypatch.setattr(
+        _ListingTransport, "remote", {".": {".env": "file", "old.log": "file"}}
+    )
     monkeypatch.setattr("hlsync.cli.ExplicitFTPSTransport", _ListingTransport)
 
-    assert invoke(["diff", "-p", ".env"], store)[1] == "-x   .env\n"
-    assert invoke(["diff", "-p", "-I", ".env"], store)[1] == "~    .env\n"
+    assert invoke(["diff", "-p", ".env", "old.log"], store)[1] == (
+        "  nothing to push\n"
+        "Not shown: 2 excluded\n"
+        "  -x includes local exclusions · -a shows everything\n"
+    )
+    # -x compares them as included: the local copy updates, the remote-only
+    # copy is pruned.
+    assert invoke(["diff", "-p", "-x", ".env", "old.log"], store)[1] == (
+        "~    .env\n"
+        "-  r old.log\n"
+    )
 
 
 def test_remote_rules_are_declarative_sync_boundaries(tmp_path, monkeypatch) -> None:
@@ -1804,12 +1813,12 @@ def test_remote_rules_are_declarative_sync_boundaries(tmp_path, monkeypatch) -> 
 
     monkeypatch.setattr("hlsync.cli.ExplicitFTPSTransport", ProtectedTransport)
 
-    comparison = invoke(["diff", "-r", "-x"], store)
+    comparison = invoke(["diff", "-r", "-a"], store)
     assert comparison[0] == 0
     assert comparison[1] == " #   future-dir/ ▸\n"
     assert listed == ["."]
     assert invoke(["diff"], store)[1] == (
-        "  nothing to push\nNot shown: 1 remote-excluded\n  -x shows exclusions\n"
+        "  nothing to push\nNot shown: 1 remote-excluded\n  -a shows everything\n"
     )
     listed.clear()
 
@@ -1817,7 +1826,7 @@ def test_remote_rules_are_declarative_sync_boundaries(tmp_path, monkeypatch) -> 
     assert remote_listing[0] == 0
     assert "# future-dir/\n" in remote_listing[1]
     colored_boundary = invoke(
-        ["diff", "-r", "-x"], store, terminal_output=True
+        ["diff", "-r", "-a"], store, terminal_output=True
     )[1]
     assert " \033[90m#\033[0m   " in colored_boundary
     assert "\033[38;5;24mfuture-dir/ ▸\033[0m" in colored_boundary
@@ -1988,7 +1997,7 @@ def test_push_stops_at_the_first_failure_and_counts_what_did_not_start(
             rules,
             selector=None,
             *,
-            include_excluded=False,
+            starts=(PurePosixPath(),),
             traverse_excluded=False,
             artifact_recovery=None,
             directory_progress=None,

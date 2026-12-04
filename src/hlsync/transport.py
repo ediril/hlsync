@@ -270,7 +270,7 @@ class RemoteTransport(ABC):
         rules: RuleSet,
         selector: FileSelection | None = None,
         *,
-        include_excluded: bool = False,
+        starts: tuple[PurePosixPath, ...] = (PurePosixPath(),),
         traverse_excluded: bool = False,
         artifact_recovery: Callable[[str], None] | None = None,
         artifact_preview: Callable[[str], None] | None = None,
@@ -278,14 +278,27 @@ class RemoteTransport(ABC):
         directory_counts: Callable[[int, int], None] | None = None,
         file_progress: Callable[[int, int], None] | None = None,
     ) -> TreeSnapshot:
+        """Walk the remote tree from each start folder, as snapshot_local does.
+
+        Every folder that lists is recorded as existing, with its ancestors, so
+        a push creates only the folders that are missing.
+        """
         if not self._connected:
             raise TransportError(f"{self.protocol_name} transport is not connected")
         entries: list[TreeEntry] = []
         listed_directories: set[str] = set()
         completed_directories = 0
-        discovered_directories = 1
+        discovered_directories = len(starts)
         if directory_counts is not None:
-            directory_counts(0, 1)
+            directory_counts(0, discovered_directories)
+
+        def record_listed(directory: PurePosixPath) -> None:
+            # Without the remote root, every listing is empty and nothing exists.
+            if self._missing_root:
+                return
+            for existing in (directory, *directory.parents[:-1]):
+                if existing.parts:
+                    listed_directories.add(existing.as_posix())
 
         def walk(relative_directory: PurePosixPath) -> None:
             nonlocal completed_directories, discovered_directories
@@ -294,8 +307,7 @@ class RemoteTransport(ABC):
             listing = self.list_directory(
                 relative_directory, rules, file_progress=file_progress
             )
-            if relative_directory.parts:
-                listed_directories.add(relative_directory.as_posix())
+            record_listed(relative_directory)
             if artifact_recovery is not None:
                 recoveries = self._recover_artifacts(listing, selector, rules)
                 for recovery in recoveries:
@@ -318,14 +330,7 @@ class RemoteTransport(ABC):
             descendants: list[PurePosixPath] = []
             for entry in listing.entries:
                 relative_path = entry.path
-                relative = PurePosixPath(relative_path)
-                kind = entry.kind
-                excluded = entry.excluded
-                visible = not excluded or include_excluded
-                selected = visible and (
-                    selector is None or selector.matches(relative_path)
-                )
-                if selected:
+                if selector is None or selector.matches(relative_path):
                     entries.append(entry)
                 selection_may_descend = (
                     selector is None
@@ -333,16 +338,16 @@ class RemoteTransport(ABC):
                 )
                 local_exclusion_may_descend = (
                     traverse_excluded
-                    or not excluded
+                    or not entry.excluded
                     or rules.may_include_descendant(relative_path, target="local")
                 )
                 if (
-                    kind == "directory"
+                    entry.kind == "directory"
                     and selection_may_descend
                     and local_exclusion_may_descend
                     and not entry.remote_excluded
                 ):
-                    descendants.append(relative)
+                    descendants.append(PurePosixPath(relative_path))
             discovered_directories += len(descendants)
             completed_directories += 1
             if directory_counts is not None:
@@ -350,7 +355,45 @@ class RemoteTransport(ABC):
             for descendant in descendants:
                 walk(descendant)
 
-        walk(PurePosixPath())
+        def parent_listing(start: PurePosixPath) -> TreeSnapshot:
+            """List the start's parent, recording the nearest folder that exists."""
+            for directory in start.parents:
+                try:
+                    listing = self.list_directory(directory, rules)
+                except PathOperationError:
+                    if not directory.parts:
+                        raise
+                    continue
+                record_listed(directory)
+                return listing if directory == start.parent else TreeSnapshot()
+            return TreeSnapshot()
+
+        for start in starts:
+            if not start.parts:
+                walk(start)
+                continue
+            start_entry = next(
+                (
+                    entry
+                    for entry in parent_listing(start).entries
+                    if entry.path == start.as_posix()
+                ),
+                None,
+            )
+            if start_entry is not None and (
+                selector is None or selector.matches(start_entry.path)
+            ):
+                entries.append(start_entry)
+            if (
+                start_entry is not None
+                and start_entry.kind == "directory"
+                and not start_entry.remote_excluded
+            ):
+                walk(start)
+            else:
+                completed_directories += 1
+                if directory_counts is not None:
+                    directory_counts(completed_directories, discovered_directories)
         return TreeSnapshot(tuple(entries), frozenset(listed_directories))
 
     def list_directory(

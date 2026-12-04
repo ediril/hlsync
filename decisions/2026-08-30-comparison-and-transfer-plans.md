@@ -1,6 +1,8 @@
 # Comparison and transfer planning
 
 Date: 2026-08-30
+Updated: 2026-12-01 — pruning no longer deletes excluded files; see the
+selection and traversal decision.
 
 ## Decision
 
@@ -28,9 +30,9 @@ so deletion can proceed deepest-first, unless a protected descendant makes the
 ancestor undeletable.
 
 Comparison entries preserve observed local and remote kinds separately from
-their planned action. A locally excluded file can exist physically while being
-absent from push authority; when pruning deletes it, the entry keeps its
-excluded state so diff can show both the deletion and its reason. Presentation
+their planned action. An excluded path keeps its observed kinds and is never
+planned for transfer or deletion; a retained excluded path also keeps the
+remote-only folders above it. Presentation
 derives presence from the observed kinds, exclusion from the state, and action
 from the plan; exclusion and diagnostic markers never become transfer policy.
 

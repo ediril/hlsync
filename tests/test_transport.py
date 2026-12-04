@@ -172,27 +172,21 @@ def test_connects_with_verified_explicit_tls_and_protected_data_channel(
         ) == snapshot
         assert file_counts == [(1, 1), (1, 1), (1, 2), (2, 2)]
         transport.lists_with_mlsd = True
-        assert [(entry.path, entry.kind) for entry in snapshot.entries] == [
-            ("assets", "directory"),
-            ("assets/logo.svg", "file"),
-            ("cache/keep.bin", "file"),
-            ("protected", "directory"),
+        # Excluded entries stay in the snapshot, flagged; an excluded folder
+        # is entered only for an include rule that may match inside it.
+        assert [
+            (entry.path, entry.kind, entry.excluded) for entry in snapshot.entries
+        ] == [
+            ("assets", "directory", False),
+            ("assets/logo.svg", "file", False),
+            ("cache", "directory", True),
+            ("cache/index.bin", "file", True),
+            ("cache/keep.bin", "file", False),
+            ("debug.log", "file", True),
+            ("opaque", "directory", True),
+            ("protected", "directory", False),
         ]
-        shallow_diagnostic = transport.snapshot(
-            rules,
-            include_excluded=True,
-        )
-        assert "opaque" in {
-            entry.path for entry in shallow_diagnostic.entries
-        }
-        assert "opaque/hidden.bin" not in {
-            entry.path for entry in shallow_diagnostic.entries
-        }
-        diagnostic = transport.snapshot(
-            rules,
-            include_excluded=True,
-            traverse_excluded=True,
-        )
+        diagnostic = transport.snapshot(rules, traverse_excluded=True)
         assert {
             entry.path: entry.excluded for entry in diagnostic.entries
         } == {
@@ -734,8 +728,8 @@ def test_gitignore_pruning_and_override_over_ftps(
         ProfileConfiguration(host="localhost", remote_root="/", port=port),
         ssl_context=ssl.create_default_context(cafile=os.fspath(certificate)),
     ) as transport:
-        local = snapshot_local(local_root, rules, include_excluded=True)
-        remote = transport.snapshot(rules, include_excluded=True)
+        local = snapshot_local(local_root, rules)
+        remote = transport.snapshot(rules)
         plan = build_comparison(local, remote, prune_remote=True)
         for dry in (True, False):
             execute_transfer(
@@ -745,7 +739,8 @@ def test_gitignore_pruning_and_override_over_ftps(
             if dry:
                 assert (remote_root / "ignored.txt").read_text() == "old"
                 assert (remote_root / "deploy.txt").read_text() == "old"
-        assert not (remote_root / "ignored.txt").exists()
+        # Pruning leaves a Git-ignored remote copy alone.
+        assert (remote_root / "ignored.txt").read_text() == "old"
         assert (remote_root / "deploy.txt").read_text() == "local"
         assert not (remote_root / ".gitignore").exists()
 
@@ -823,19 +818,29 @@ def test_cli_include_excluded_transfers_excluded_paths_over_ftps(
     def invoke(*arguments):
         return run(arguments, store=store, stdout=io.StringIO(), stderr=io.StringIO())
 
-    assert invoke("push", "cache") == 0
+    # A folder named inside an excluded one stays excluded: nothing to push,
+    # with the option that would include it.
+    output = io.StringIO()
+    assert run(
+        ["push", "cache/sub"], store=store, stdout=output, stderr=io.StringIO()
+    ) == 0
+    assert output.getvalue() == (
+        "  Nothing to push.\n"
+        "Skipped: 1 excluded\n"
+        "  -x includes local exclusions\n"
+    )
     assert (remote_root / "cache/sub/page.txt").read_text() == "remote!"
 
-    assert invoke("push", "-I", "cache") == 0
+    assert invoke("push", "-x", "cache") == 0
     assert (remote_root / "cache/sub/page.txt").read_text() == "local"
     assert (remote_root / "cache/protected.txt").read_text() == "remote!"
 
     (remote_root / "cache/sub/page.txt").write_text("server")
     os.utime(remote_root / "cache/sub/page.txt", (1_800_000_000, 1_800_000_000))
-    assert invoke("pull", "cache/sub/page.txt") != 0
+    assert invoke("pull", "cache/sub/page.txt") == 0
     assert (local_root / "cache/sub/page.txt").read_text() == "local"
 
-    assert invoke("pull", "-I", "cache/sub/page.txt") == 0
+    assert invoke("pull", "-x", "cache/sub/page.txt") == 0
     assert (local_root / "cache/sub/page.txt").read_text() == "server"
 
 
@@ -885,6 +890,8 @@ def test_push_creates_every_missing_folder_of_the_remote_root(
     (local_root / "assets").mkdir(parents=True)
     (local_root / "index.html").write_text("index")
     (local_root / "assets" / "app.js").write_text("app")
+    (local_root / "assets" / "img").mkdir()
+    (local_root / "assets" / "img" / "logo.svg").write_text("logo")
     monkeypatch.chdir(local_root)
     monkeypatch.setenv("PROD_FTPS_USERNAME", "prod-user")
     monkeypatch.setenv("PROD_FTPS_PASSWORD", "prod-password")
@@ -911,16 +918,24 @@ def test_push_creates_every_missing_folder_of_the_remote_root(
     )
     status, output, progress = invoke("diff", "-r")
     assert status == 0 and notice in progress
-    assert output == "+  l assets/\n+  l   app.js\n+  l index.html\n"
+    assert output == (
+        "+  l assets/\n+  l   img/\n+  l     logo.svg\n+  l   app.js\n"
+        "+  l index.html\n"
+    )
     assert invoke("push", "--dry")[0] == 0
     assert not (remote_root / "site").exists()
 
-    status, _, progress = invoke("push", "-j", "2")
+    # A named folder creates the root and every folder above it.
+    status, _, progress = invoke("push", "assets/img")
     assert status == 0, progress
     assert notice in progress
     assert "Created remote root /site/releases/current.\n" in progress
-    assert "Using 2 connections.\n" in progress
     current = remote_root / "site" / "releases" / "current"
+    assert (current / "assets" / "img" / "logo.svg").read_text() == "logo"
+
+    status, _, progress = invoke("push", "-j", "2")
+    assert status == 0, progress
+    assert "Using 2 connections.\n" in progress
     assert (current / "index.html").read_text() == "index"
     assert (current / "assets" / "app.js").read_text() == "app"
     assert notice not in invoke("diff")[2]

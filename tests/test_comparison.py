@@ -138,13 +138,8 @@ def test_comparison_profiles_push_pull_prune_and_timestamp_precision() -> None:
     assert pull["local.txt"].action == "skip"
     assert push["remote.txt"].action == "skip"
     assert push["excluded.txt"].action == "excluded"
-    assert (
-        pruned_push["excluded.txt"].state,
-        pruned_push["excluded.txt"].action,
-    ) == ("excluded", "delete-remote")
-    # Push authority can treat a local exclusion as absent without erasing
-    # its actual presence or exclusion from the comparison used by diff.
-    assert pruned_push["excluded.txt"].local_kind == "file"
+    # Pruning never deletes an excluded path.
+    assert pruned_push["excluded.txt"].action == "excluded"
     assert pruned_push["excluded-dir"].action == "excluded"
     assert pull["remote.txt"].action == "delete-remote"
     assert push["conflict"].action == "conflict"
@@ -177,3 +172,32 @@ def test_comparison_profiles_push_pull_prune_and_timestamp_precision() -> None:
     assert recursive.may_match_descendant("src")
     assert recursive.may_match_descendant("src/components")
     assert not recursive.may_match_descendant("assets")
+
+
+def test_pruning_keeps_excluded_paths_and_the_folders_holding_them() -> None:
+    remote = TreeSnapshot(
+        (
+            TreeEntry("old", "directory"),
+            TreeEntry(
+                "old/a.txt", "file", size=1, modified_ns=0, timestamp_precision_ns=1
+            ),
+            TreeEntry(
+                "old/debug.log",
+                "file",
+                size=1,
+                modified_ns=0,
+                timestamp_precision_ns=1,
+                excluded=True,
+            ),
+        )
+    )
+    plan = {
+        entry.path: entry.action
+        for entry in build_comparison(TreeSnapshot(), remote, prune_remote=True).entries
+    }
+    # Deleting old/ would fail while the excluded file stays inside it.
+    assert plan == {
+        "old": "skip",
+        "old/a.txt": "delete-remote",
+        "old/debug.log": "excluded",
+    }

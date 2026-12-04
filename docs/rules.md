@@ -18,9 +18,14 @@ are not consulted; matching tracked files are excluded too. `hlsync rules`
 lists the `.gitignore` patterns that apply to the profile, so a path excluded by
 Git shows its cause there.
 
-**Review `hlsync push --dry -p` before pruning:** with `-p`, locally excluded
-files that are already deployed are deleted remotely. Without `-p`, their remote
-copies are left alone; remote exclusion rules protect paths even when pruning.
+Exclusions protect both sides: `push -p` never deletes the remote copy of an
+excluded file. To delete one, include it for that command with `-x`, as in
+`hlsync push -p -x privacy.php`; review with `--dry` first. Remote exclusion
+rules protect paths even then.
+
+An excluded folder covers everything inside it, including paths that no rule
+names directly, so `exclude 'cache*'` also excludes `cache-dir/a.txt`. Include
+rules for paths inside the folder still apply.
 
 Common rules live in `~/.hlsync/rules.json`, apply to every profile, and are
 created with default exclusions for version-control metadata and common logs:

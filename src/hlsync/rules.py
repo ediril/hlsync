@@ -210,16 +210,25 @@ class RuleSet:
         if path.is_absolute() or not path.parts or ".." in path.parts:
             raise RuleError("evaluated paths must be non-empty profile-relative paths")
         candidate = path.as_posix()
-        winner = next(
-            (
-                rule
-                for rule in reversed(self.rules)
-                if rule.target == target and rule.matches(candidate)
-            ),
-            None,
-        )
-        if winner is not None:
-            return winner.action == "exclude"
+        # A path without a rule of its own falls under the nearest folder that
+        # has one, so an excluded folder covers its contents even when a
+        # command starts inside it. An include on that folder only defers to
+        # Git ignores, as it would for the path itself.
+        for subject in (path, *path.parents[:-1]):
+            winner = next(
+                (
+                    rule
+                    for rule in reversed(self.rules)
+                    if rule.target == target and rule.matches(subject.as_posix())
+                ),
+                None,
+            )
+            if winner is not None:
+                if winner.action == "exclude":
+                    return True
+                if subject == path:
+                    return False
+                break
         return bool(
             target == "local"
             and self.gitignores is not None

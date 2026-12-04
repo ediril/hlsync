@@ -64,6 +64,7 @@ from hlsync.snapshot import (
     TreeEntry,
     TreeSnapshot,
     list_local_directory,
+    local_directory_exists,
     snapshot_local,
 )
 from hlsync.transfer import (
@@ -105,7 +106,7 @@ _TRANSFER_MARKERS = {
 
 
 @dataclass(frozen=True)
-class _DiffTraversalRoot:
+class _TraversalRoot:
     path: PurePosixPath
     include_container: bool = False
 
@@ -192,10 +193,8 @@ def _active_options(arguments: argparse.Namespace) -> str | None:
         options.append("all entries (-a)")
     if getattr(arguments, "included_only", False):
         options.append("included paths only (-i)")
-    if getattr(arguments, "show_excluded", False):
-        options.append("excluded paths (-x)")
     if getattr(arguments, "include_excluded", False):
-        options.append("include excluded paths (-I)")
+        options.append("include excluded paths (-x)")
     if getattr(arguments, "prune", False):
         options.append("prune remote-only paths (-p)")
     if getattr(arguments, "force", False):
@@ -336,7 +335,7 @@ def _connecting(profile: ProfileConfiguration) -> str:
 
 def _add_include_excluded_argument(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "-I", "--include-excluded", action="store_true",
+        "-x", "--include-excluded", action="store_true",
         help="treat locally excluded paths as included for this command",
     )
 
@@ -720,15 +719,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="preview file changes without modifying anything",
         usage=(
             "hlsync [PROFILE] diff [PATH ...]\n"
-            "       [--pull | --prune] [-r | -s] [-a] [-x] [-I] [--paged]\n"
+            "       [--pull | --prune] [-r | -s] [-a] [-x] [--paged]\n"
             "       [--resume DIRECTORY]"
         ),
         description=(
             "With no PATH, preview the current subtree recursively. Directory "
             "PATHs are also recursive; use -s for immediate contents only. "
             "Use --pull to reverse direction, "
-            "-x to show exclusions, -I to treat them as included, and -a to "
-            "show everything."
+            "-x to include locally excluded paths, and -a to show everything."
         ),
     )
     add_pattern_operands(
@@ -747,13 +745,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_recursive_depth_arguments(diff_parser)
     _add_include_excluded_argument(diff_parser)
-    diff_parser.add_argument(
-        "-x",
-        "--excluded",
-        dest="show_excluded",
-        action="store_true",
-        help="also show excluded paths",
-    )
     diff_parser.add_argument(
         "-a",
         "--all",
@@ -803,9 +794,9 @@ def build_parser() -> argparse.ArgumentParser:
             description=transfer_description[command],
             usage=(
                 (
-                    "hlsync [PROFILE] pull PATH [PATH ...] [-r] [-I] [--force]"
+                    "hlsync [PROFILE] pull PATH [PATH ...] [-r] [-x] [--force]"
                     if command == "pull"
-                    else "hlsync [PROFILE] push [PATH ...] [-r | -s] [-I]"
+                    else "hlsync [PROFILE] push [PATH ...] [-r | -s] [-x]"
                 )
                 + (" [-p] [--force] [--dry] [-j N]" if command == "push" else "")
             ),
@@ -1543,7 +1534,7 @@ def _format_gitignore_section(
     if rules.gitignores is None:
         return f"{heading}\n  (no local root)"
     # The walk enters every folder whose .gitignore can still decide a path.
-    local = snapshot_local(Path(profile.local_root), rules, include_excluded=True)
+    local = snapshot_local(Path(profile.local_root), rules)
     nested = tuple(
         PurePosixPath(entry.path).parent.as_posix()
         for entry in local.entries
@@ -1721,7 +1712,6 @@ def _list_local(
         root,
         _effective_rules(store, profile),
         selector,
-        include_excluded=True,
         traverse_excluded=True,
     )
     if not raw_snapshot.entries:
@@ -1773,7 +1763,6 @@ def _list_remote(
             raw_snapshot = transport.snapshot(
                 rules,
                 selector,
-                include_excluded=True,
                 traverse_excluded=True,
                 directory_progress=reading.reading,
                 directory_counts=reading.counts,
@@ -1880,7 +1869,6 @@ def _format_legend(output: TextIO) -> str:
         ("~   ", "present on both sides; update", _DIFF_MARKER_COLORS["~"]),
         ("   r", "remote-only; retain", _DIFF_MARKER_COLORS["r"]),
         ("-  r", "remote-only; delete with --prune", _DIFF_MARKER_COLORS["-"]),
-        ("-x  ", "locally excluded; delete with --prune", _DIFF_MARKER_COLORS["-"]),
         ("l", "local only", _DIFF_MARKER_COLORS["l"]),
         ("r", "remote only", _DIFF_MARKER_COLORS["r"]),
         (" ", "blank side column: present on both sides", None),
@@ -1890,7 +1878,7 @@ def _format_legend(output: TextIO) -> str:
             _DIFF_MARKER_COLORS["?"],
         ),
         ("=", "unchanged file", None),
-        ("x", "locally excluded", _DIFF_MARKER_COLORS["x"]),
+        ("x", "locally excluded; leave untouched unless -x", _DIFF_MARKER_COLORS["x"]),
         ("#", "remotely excluded; leave untouched", _DIFF_MARKER_COLORS["#"]),
         ("/", "directory", _DIRECTORY_COLOR),
         ("▸", "contents not inspected", _COLLAPSED_DIRECTORY_COLOR),
@@ -2356,21 +2344,24 @@ def _profile_relative_current_directory(
     return PurePosixPath(*relative.parts)
 
 
-def _diff_traversal_roots(
+def _traversal_roots(
     arguments: argparse.Namespace,
     root: Path,
-) -> tuple[_DiffTraversalRoot, ...]:
-    """Find the narrowest deterministic directories needed by the selection."""
+) -> tuple[_TraversalRoot, ...]:
+    """Find the narrowest folders to start from; diff, push and pull share them.
+
+    Starting at a named folder reaches it even inside an excluded folder.
+    """
     base = _profile_relative_current_directory(arguments, root)
     operands = normalize_pattern_operands(arguments)
     if not operands:
-        return (_DiffTraversalRoot(base),)
+        return (_TraversalRoot(base),)
 
-    candidates: list[_DiffTraversalRoot] = []
+    candidates: list[_TraversalRoot] = []
     for operand in operands:
         profile_path = base / PurePosixPath(operand)
         if operand == ".":
-            candidates.append(_DiffTraversalRoot(base))
+            candidates.append(_TraversalRoot(base))
             continue
 
         wildcard_index = next(
@@ -2384,20 +2375,20 @@ def _diff_traversal_roots(
         if wildcard_index is not None:
             fixed_parts = profile_path.parts[:wildcard_index]
             fixed = PurePosixPath(*fixed_parts) if fixed_parts else PurePosixPath()
-            candidates.append(_DiffTraversalRoot(fixed))
+            candidates.append(_TraversalRoot(fixed))
             continue
 
         local_path = root.joinpath(*profile_path.parts)
         if local_path.is_dir() and not local_path.is_symlink():
-            candidates.append(_DiffTraversalRoot(profile_path, include_container=True))
+            candidates.append(_TraversalRoot(profile_path, include_container=True))
         else:
-            candidates.append(_DiffTraversalRoot(profile_path.parent))
+            candidates.append(_TraversalRoot(profile_path.parent))
 
     ordered = sorted(
         candidates,
         key=lambda item: (item.path.parts, item.include_container),
     )
-    roots: list[_DiffTraversalRoot] = []
+    roots: list[_TraversalRoot] = []
     for candidate in ordered:
         covering = next(
             (
@@ -2441,8 +2432,6 @@ def _resume_command(arguments: argparse.Namespace, directory: PurePosixPath) -> 
         command.append("--recursive")
     if arguments.shallow:
         command.append("--shallow")
-    if arguments.show_excluded:
-        command.append("--excluded")
     if arguments.include_excluded:
         command.append("--include-excluded")
     if arguments.show_all:
@@ -2459,7 +2448,6 @@ def _build_plan(
     *,
     direction: str,
     progress: TextIO,
-    include_excluded: bool = False,
     recover_artifacts: bool = True,
 ) -> tuple[TreeSnapshot, TreeSnapshot, ComparisonPlan]:
     selector = _file_selection(arguments, root)
@@ -2469,11 +2457,12 @@ def _build_plan(
     def report_local_directory(directory: PurePosixPath) -> None:
         print(f"  Scanning {directory.as_posix()}", file=progress, flush=True)
 
+    starts = tuple(start.path for start in _traversal_roots(arguments, root))
     local = snapshot_local(
         root,
         rules,
         selector,
-        include_excluded=include_excluded,
+        starts=starts,
         traverse_excluded=False,
         respect_remote_boundaries=True,
         directory_progress=report_local_directory,
@@ -2488,7 +2477,7 @@ def _build_plan(
         remote = transport.snapshot(
             rules,
             selector,
-            include_excluded=include_excluded,
+            starts=starts,
             traverse_excluded=False,
             directory_progress=reading.reading,
             directory_counts=reading.counts,
@@ -2541,7 +2530,7 @@ def _diff(
     if options is not None:
         print(options, file=progress, flush=True)
     print(_connecting(profile), file=progress, flush=True)
-    traversal_roots = _diff_traversal_roots(arguments, root)
+    traversal_roots = _traversal_roots(arguments, root)
     if resume is not None:
         root_index = next(
             (
@@ -2558,7 +2547,7 @@ def _diff(
     pending: list[_PendingDiffDirectory | _PendingDiffOutput] = [
         _PendingDiffDirectory(
             path=traversal_root.path,
-            has_local=root.joinpath(*traversal_root.path.parts).is_dir(),
+            has_local=local_directory_exists(root, traversal_root.path),
             has_remote=True,
             include_container=traversal_root.include_container,
             is_root=True,
@@ -2783,7 +2772,8 @@ def _diff(
                         file=output,
                         flush=True,
                     )
-                _print_hidden_summary(hidden, arguments, output)
+                for line in _hidden_summary(hidden, arguments, direction):
+                    print(line, file=output, flush=True)
                 if pending:
                     print(
                         f"Resume: {_resume_command(arguments, pending[-1].path)}",
@@ -2846,7 +2836,8 @@ def _diff(
         raise SelectionError(f"file selector '{selector.pattern}' matched no paths")
     if displayed_count == 0:
         print(f"  nothing to {direction}", file=output, flush=True)
-    _print_hidden_summary(hidden, arguments, output)
+    for line in _hidden_summary(hidden, arguments, direction):
+        print(line, file=output, flush=True)
 
 
 _HIDDEN_DIFF_CATEGORIES = ("excluded", "remote-excluded", "remote-only", "local-only")
@@ -2857,11 +2848,13 @@ def _diff_entry_visible(
     direction: str,
     arguments: argparse.Namespace,
 ) -> bool:
-    """Show what the transfer would do; -x adds exclusions, -a everything."""
-    if arguments.show_all:
-        return True
+    """Show what the transfer would do; -a shows everything."""
+    return arguments.show_all or _shown_by_default(entry, direction)
+
+
+def _shown_by_default(entry: ComparisonEntry, direction: str) -> bool:
     if entry.action == "excluded":
-        return arguments.show_excluded
+        return False
     if entry.action == "untraversed":
         # An unentered folder matters only if it could still hold changes.
         if direction == "push":
@@ -2881,31 +2874,57 @@ def _hidden_diff_category(entry: ComparisonEntry) -> str | None:
     return None
 
 
-def _print_hidden_summary(
+def _hidden_summary(
     hidden: dict[str, int],
     arguments: argparse.Namespace,
-    output: TextIO,
-) -> None:
-    """Count the hidden rows, then name each option that would reveal some."""
+    direction: str,
+) -> tuple[str, ...]:
+    """Count the rows left out, then name each option that would include some.
+
+    Diff hides rows; push and pull skip paths. Each names only its own options.
+    """
     if not hidden:
-        return
+        return ()
     counts = ", ".join(
         f"{hidden[category]} {category}"
         for category in _HIDDEN_DIFF_CATEGORIES
         if category in hidden
     )
+    diff = arguments.command == "diff"
     hints = []
-    if "excluded" in hidden or "remote-excluded" in hidden:
-        hints.append("-x shows exclusions")
-    # Offered only for named paths: a bare -I would take in every excluded file.
+    # Offered only for named paths: a bare -x would take in every excluded file.
     if "excluded" in hidden and arguments.pattern_operands:
-        hints.append("-I includes local exclusions")
-    if "remote-only" in hidden and not arguments.pull and not arguments.prune:
-        hints.append("-p previews deleting remote-only")
-    if "remote-only" in hidden or "local-only" in hidden:
+        hints.append("-x includes local exclusions")
+    if "remote-only" in hidden and direction == "push" and not arguments.prune:
+        hints.append(
+            "-p previews deleting remote-only"
+            if diff or arguments.dry
+            else "-p deletes remote-only"
+        )
+    if diff:
         hints.append("-a shows everything")
-    print(f"Not shown: {counts}", file=output, flush=True)
-    print(f"  {' · '.join(hints)}", file=output, flush=True)
+    lines = [f"{'Not shown' if diff else 'Skipped'}: {counts}"]
+    if hints:
+        lines.append(f"  {' · '.join(hints)}")
+    return tuple(lines)
+
+
+def _skipped_paths(
+    plan: ComparisonPlan,
+    named_folders: frozenset[str],
+) -> dict[str, int]:
+    """Count the paths a transfer leaves alone, as diff counts hidden rows.
+
+    Like diff, the count leaves out the folders named on the command line.
+    """
+    skipped: dict[str, int] = {}
+    for entry in plan.entries:
+        if entry.path in named_folders or _shown_by_default(entry, plan.direction):
+            continue
+        category = _hidden_diff_category(entry)
+        if category is not None:
+            skipped[category] = skipped.get(category, 0) + 1
+    return skipped
 
 
 def _format_transfer(
@@ -3081,7 +3100,6 @@ def _transfer(
             _command_rules(arguments, store, profile),
             direction=arguments.command,
             progress=progress,
-            include_excluded=arguments.command == "push",
             recover_artifacts=not getattr(arguments, "dry", False),
         )
         dry_run = getattr(arguments, "dry", False)
@@ -3143,15 +3161,25 @@ def _transfer(
             )
         finally:
             feedback.finish()
-    return (
-        _format_transfer(
-            name,
-            result,
-            dry_run=dry_run,
-            connections=len(upload_sessions) + 1 if uploads and not dry_run else 0,
-        ),
-        result.succeeded,
+    message = _format_transfer(
+        name,
+        result,
+        dry_run=dry_run,
+        connections=len(upload_sessions) + 1 if uploads and not dry_run else 0,
     )
+    if result.succeeded:
+        named_folders = frozenset(
+            start.path.as_posix()
+            for start in _traversal_roots(arguments, root)
+            if start.include_container
+        )
+        skipped = _skipped_paths(plan, named_folders)
+        if plan.direction == "pull":
+            # Pull already lists the remote-only paths it did not restore.
+            skipped.pop("remote-only", None)
+        summary = _hidden_summary(skipped, arguments, plan.direction)
+        message = "\n".join((message, *summary))
+    return message, result.succeeded
 
 
 def _show_help(

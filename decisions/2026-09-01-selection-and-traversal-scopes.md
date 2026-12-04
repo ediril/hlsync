@@ -1,6 +1,8 @@
 # Selection and traversal scopes
 
 Date: 2026-09-01
+Updated: 2026-12-01 — exclusions protect remote copies from pruning; `-x`
+replaces `-I`; push and pull start at named folders like diff.
 
 ## Decision
 
@@ -21,14 +23,23 @@ delete a nonempty directory without traversing it. A later local inclusion that
 may match a descendant permits the local walk needed to honor that inclusion;
 remote boundaries cannot be pierced.
 
-`-I` / `--include-excluded` removes the local boundary for one `diff`, `push`,
+`-x` / `--include-excluded` removes the local boundary for one `diff`, `push`,
 or `pull` by dropping local rules and Git ignores from that command's RuleSet.
 Excluded paths then follow the same comparison and transfer path as included
-ones, and pruning treats them as present, not absent. Remote rules stay in that
-RuleSet. Naming a path does not lift an exclusion by itself.
+ones. Remote rules stay in that RuleSet. Naming a path does not lift an
+exclusion by itself.
 
-Locally excluded files remain file-level absences and may be deleted remotely
-by an explicitly pruning push (`-p`). Without pruning, remote-only directories
+Diff, push, and pull start at the narrowest folders the named paths need, so a
+named folder inside an excluded one is reached and reported, not rejected as
+matching nothing. A path without a rule of its own falls under the nearest
+folder with one, so starting inside an excluded folder keeps its contents
+excluded. Push and pull end with diff's count of what they left alone and the
+options that would include it.
+
+Excluded paths, local or remote, are never transferred or deleted, even by a
+pruning push (`-p`); a remote-only folder holding one is retained. Deleting the
+remote copy of a locally excluded file takes `-p -x`. Without pruning,
+remote-only directories
 are retained and not entered. With it, included remote-only directories may be
 inventoried and deleted recursively when they are inside recursive push scope. An explicitly
 selected remote-only directory is likewise inventoried fully so FTP can delete
@@ -51,8 +62,15 @@ and command spellings are documented in README and `docs/`.
 Filtering before descent makes exclusions useful as scalability and safety
 boundaries, while preserving recursive push for the included tree. Retaining a
 locally excluded directory avoids pretending HLSync can prune it without doing
-the very traversal the exclusion forbids. File-level pruning remains useful for
-ordinary generated or unwanted files.
+the very traversal the exclusion forbids.
+
+Until 2026-12-01, `-p` deleted remote copies of excluded files, as a shortcut
+for cleaning generated files off the server. That let a `.gitignore` pattern
+cause deletions and made `-p` behave differently for excluded files and excluded
+folders. One rule, "excluded is never touched without `-x`", replaced it. The
+shortcut is lost only for a file kept locally but removed remotely. The `-x`
+letter follows `git clean -x` ("remove ignored files, too") and the `x` status
+marker; diff's former display-only `-x` became redundant with `-a`.
 
 An explicit option keeps one rule for every path: exclusions apply unless the
 command says otherwise. Lifting them implicitly for a named path made the same
@@ -63,7 +81,9 @@ Stateless paging avoids retaining stale remote state between invocations.
 
 ## Intentionally excluded
 
-- Entering an excluded directory merely to inspect or prune it, without `-I`.
+- Entering an excluded directory merely to inspect or prune it, without `-x`,
+  except a folder the command names.
+- Deleting an excluded path's remote copy without `-x`.
 - Piercing a remote exclusion with a narrower child inclusion.
 - Implicit recursion for `list`, `diff`, or an explicit directory operand.
 - A bare pull operation.

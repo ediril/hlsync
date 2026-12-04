@@ -210,6 +210,15 @@
   user, key login, a known_hosts entry, then connect, diff, push with `-j`,
   replacement, prune, and pull. Record any server behavior the asyncssh test
   server does not reproduce.
+- [x] Make exclusions protect remote copies: `-p` never deletes an excluded
+  path unless `-x` / `--include-excluded` (formerly `-I`) is given; remove
+  diff's display-only `-x`. Start push and pull at named folders like diff, so
+  a folder inside an excluded one reports "nothing to push" with diff's
+  footer instead of matching nothing.
+- [ ] Make `diff -p` agree with push about remote-only folders that hold an
+  excluded path: push keeps such a folder, but diff decides each folder's row
+  before reading inside it and shows it as deleted. Older defect for
+  remote-excluded descendants; now also for local exclusions.
 - [ ] Match Git for negated folders: pathspec expands `!notes/` to every file
   inside `notes`, re-including files that another pattern such as `*.log`
   ignores; Git re-includes only the folder.

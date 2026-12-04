@@ -22,13 +22,14 @@ stops before changing anything, listing the conflicting paths. Use `--force` to
 overwrite them, or select other paths. Because HLSync copies timestamps on every
 transfer, a later edit on either side makes that side newer; the check assumes
 the local and server clocks roughly agree. Locally
-excluded paths are not uploaded or pulled unless `-I` / `--include-excluded` is
-given, which applies to everything in scope, so review `push -I --dry` first:
-a bare `push -I` would upload `.git/`, `.env`, and anything else your rules keep
-out. Remote-excluded paths are never
-traversed or changed. Push never deletes unless `-p` / `--prune` is given;
-then it deletes selected remote-only paths, including remote copies of locally
-excluded files. Excluded directories on
+excluded paths are not uploaded, pulled, or deleted unless `-x` /
+`--include-excluded` is given, which applies to everything in scope, so review
+`push -x --dry` first: a bare `push -x` would upload `.git/`, `.env`, and
+anything else your rules keep out. Naming a path inside an excluded folder does
+not include it; push reports it as skipped and suggests `-x`. Remote-excluded
+paths are never traversed or changed. Push never deletes unless `-p` /
+`--prune` is given; then it deletes selected remote-only paths that are not
+excluded. Excluded directories on
 either side are retained and never entered; an explicit local inclusion beneath
 an excluded local directory is the only reason to enter that local boundary.
 Push recurses into selected directories by default, including remote-only

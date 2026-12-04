@@ -164,28 +164,8 @@ def build_comparison(
             entry is not None and entry.excluded
             for entry in (local_entry, remote_entry)
         ):
-            excluded_directory = any(
-                entry is not None
-                and entry.excluded
-                and entry.kind == "directory"
-                for entry in (local_entry, remote_entry)
-            )
-            if (
-                direction == "push"
-                and prune_remote
-                and remote_entry is not None
-                and not excluded_directory
-            ):
-                comparison.append(
-                    ComparisonEntry(
-                        path=path,
-                        state="excluded",
-                        action="delete-remote",
-                        local_kind=local_entry.kind if local_entry else None,
-                        remote_kind=remote_entry.kind,
-                    )
-                )
-                continue
+            # Excluded paths are never transferred or pruned; -x lifts the
+            # local exclusions before the comparison is built.
             comparison.append(
                 ComparisonEntry(
                     path=path,
@@ -253,10 +233,12 @@ def build_comparison(
             )
         )
 
+    # A retained excluded path keeps its pruned ancestor directories, which
+    # could not be removed while it remains inside them.
     protected_paths = tuple(
         PurePosixPath(entry.path)
         for entry in comparison
-        if entry.state == "remote-excluded"
+        if entry.action == "excluded"
     )
     if protected_paths:
         comparison = [

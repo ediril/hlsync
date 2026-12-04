@@ -37,14 +37,13 @@ option that would show some of it:
 
 ```text
 Not shown: 11 excluded, 3 remote-excluded, 3 remote-only
-  -x shows exclusions · -p previews deleting remote-only · -a shows everything
+  -p previews deleting remote-only · -a shows everything
 ```
 
 ```console
-hlsync diff -x      # also show excluded paths (--excluded)
 hlsync diff -p      # preview deleting remote-only paths (--prune)
-hlsync diff -a      # show everything, including unchanged and kept paths (--all)
-hlsync diff -I      # compare locally excluded paths as included (--include-excluded)
+hlsync diff -a      # show everything, including unchanged, kept and excluded paths (--all)
+hlsync diff -x      # compare locally excluded paths as included (--include-excluded)
 ```
 
 Name paths to narrow any of these, for example `hlsync diff -p privacy.php` to
@@ -52,39 +51,42 @@ preview deleting one remote-only file.
 
 Naming a path does not lift an exclusion: a file inside an excluded or
 Git-ignored folder stays excluded even when you name its folder. When named
-paths hide excluded files, the footer also offers `-I includes local
+paths hide excluded files, the footer also offers `-x includes local
 exclusions`. Use it with the same paths, as in
-`hlsync push -I notes/wp-content/mu-plugins/`, or add an include rule so the
+`hlsync push -x notes/wp-content/mu-plugins/`, or add an include rule so the
 folder always deploys.
+
+Push and pull end with the same summary, headed `Skipped:`, offering only their
+own options.
+
 Recursive diff keeps file-browser order in both views: directories and their
 indented contents appear before files at the parent level.
 Rows without status markers retain blank status columns so names stay aligned.
 Status columns stay fixed at the left; tree indentation applies to path names.
 The status has three slots: action (`+`, `~`, `-`, `?`, `=`), exclusion
-(`x` local, `#` remote), and presence (`l`, `r`, or blank for both sides), so
-`-x` marks an excluded path that `--prune` would delete.
+(`x` local, `#` remote), and presence (`l`, `r`, or blank for both sides).
 The `▸` marker means contents were not inspected, including excluded folders.
 Diff reads directories as it traverses the tree and groups their entries under
 folder headings, without separate per-directory read announcements.
 
-For pruning, a locally excluded file is treated as absent. If it exists
-remotely, default diff marks it ` x` and retains it; `diff -p` marks its
-deletion as `-x`. The presence column still reports the actual copies:
-blank when both exist, `r` when only the remote copy exists. An excluded
-directory is a traversal boundary and is retained with `x`. An explicit local
-inclusion for a descendant permits traversal;
-remote exclusions remain hard boundaries. Hiding exclusions never hides a
-deletion: with `-p`, an excluded path that would be deleted always shows as `-x`.
+Excluded paths are never transferred or deleted, even with `-p`: an excluded
+file that exists remotely keeps its remote copy, and a remote-only folder that
+holds one is kept too. With `-a`, diff marks them ` x` (local exclusion) or
+` #` (remote exclusion). An excluded directory is a traversal boundary and is
+retained with `x`. An explicit local inclusion for a descendant permits
+traversal; remote exclusions remain hard boundaries.
 
-`-I` / `--include-excluded` treats locally excluded paths as included for one
+`-x` / `--include-excluded` treats locally excluded paths as included for one
 `diff`, `push`, or `pull`. Exclusion rules and `.gitignore` files are not
 consulted, so nested paths such as `.git/` and `.DS_Store` count too. Remote
-exclusions still apply.
+exclusions still apply. With `-p`, it also deletes remote copies of excluded
+files that no longer exist locally:
 
 ```console
-hlsync diff -I collectiq/data
-hlsync pull -I collectiq/data/.waitlist.sqlite
-hlsync push -I collectiq/data --dry
+hlsync diff -x collectiq/data
+hlsync pull -x collectiq/data/.waitlist.sqlite
+hlsync push -x collectiq/data --dry
+hlsync push -p -x privacy.php
 ```
 
 Diff enters eligible child folders by default. `diff -s` or

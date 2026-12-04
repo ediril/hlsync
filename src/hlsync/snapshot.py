@@ -76,14 +76,25 @@ def snapshot_local(
     rules: RuleSet,
     selector: FileSelection | None = None,
     *,
-    include_excluded: bool = False,
+    starts: tuple[PurePosixPath, ...] = (PurePosixPath(),),
     traverse_excluded: bool = False,
     respect_remote_boundaries: bool = False,
     directory_progress: Callable[[PurePosixPath], None] | None = None,
 ) -> TreeSnapshot:
+    """Walk the tree from each start folder, keeping excluded entries flagged.
+
+    A start other than the root is entered even when it is excluded, so a named
+    folder inside an excluded one can be compared; its contents stay excluded.
+    The start's own entry comes from its parent's listing.
+    """
     if not root.is_dir():
         raise SnapshotError(f"local root is not an accessible directory: {root}")
     entries: list[TreeEntry] = []
+
+    def may_enter(entry: TreeEntry) -> bool:
+        return entry.kind == "directory" and (
+            not respect_remote_boundaries or not entry.remote_excluded
+        )
 
     def walk(relative_directory: PurePosixPath) -> None:
         if directory_progress is not None:
@@ -92,38 +103,52 @@ def snapshot_local(
         descendants: list[PurePosixPath] = []
         for entry in listing.entries:
             relative_path = entry.path
-            relative = PurePosixPath(relative_path)
-            kind = entry.kind
-            excluded = entry.excluded
-            visible = not excluded or include_excluded
-            selected = visible and (
-                selector is None or selector.matches(relative_path)
-            )
-            if selected:
+            if selector is None or selector.matches(relative_path):
                 entries.append(entry)
             selection_may_descend = (
                 selector is None or selector.may_match_descendant(relative_path)
             )
             exclusion_may_descend = (
                 traverse_excluded
-                or not excluded
+                or not entry.excluded
                 or rules.may_include_descendant(relative_path)
             )
-            remote_may_descend = (
-                not respect_remote_boundaries or not entry.remote_excluded
-            )
-            if (
-                kind == "directory"
-                and selection_may_descend
-                and exclusion_may_descend
-                and remote_may_descend
-            ):
-                descendants.append(relative)
+            if may_enter(entry) and selection_may_descend and exclusion_may_descend:
+                descendants.append(PurePosixPath(relative_path))
         for descendant in descendants:
             walk(descendant)
 
-    walk(PurePosixPath())
+    for start in starts:
+        if not start.parts:
+            walk(start)
+            continue
+        if not local_directory_exists(root, start.parent):
+            continue
+        start_entry = next(
+            (
+                entry
+                for entry in list_local_directory(root, start.parent, rules).entries
+                if entry.path == start.as_posix()
+            ),
+            None,
+        )
+        if start_entry is None:
+            continue
+        if selector is None or selector.matches(start_entry.path):
+            entries.append(start_entry)
+        if may_enter(start_entry):
+            walk(start)
     return TreeSnapshot(tuple(entries))
+
+
+def local_directory_exists(root: Path, relative_directory: PurePosixPath) -> bool:
+    """Whether a profile folder exists without passing through a symlink."""
+    current = root
+    for part in relative_directory.parts:
+        current = current / part
+        if current.is_symlink():
+            return False
+    return current.is_dir()
 
 
 def list_local_directory(
