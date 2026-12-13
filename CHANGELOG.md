@@ -4,6 +4,8 @@
 
 ### Changed
 
+- License HLSync under MIT instead of PolyForm Strict 1.0.0; drop commercial licensing
+  and the website's pricing section.
 - Remove the trailing `--keep-remote` reminder from push summaries.
 - Make diff's presence column independent of action and exclusion: `l` means
   local only, `r` remote only, and blank both sides. Use `x` for local exclusions

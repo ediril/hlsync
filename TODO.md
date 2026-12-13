@@ -1,5 +1,8 @@
 # Work Queue
 
+- [x] Relicense under MIT and remove commercial licensing and pricing from
+  the website, README, `llms.txt`, and package metadata.
+
 - [x] Add `-I` / `--include-excluded` to `diff`, `push`, and `pull` to treat
   locally excluded paths as included for one command; remote exclusions still
   apply.
@@ -215,6 +218,10 @@
   diff's display-only `-x`. Start push and pull at named folders like diff, so
   a folder inside an excluded one reports "nothing to push" with diff's
   footer instead of matching nothing.
+- [ ] Make push's `Skipped:` counts match diff's for the same scope: push
+  reads inside remote-only folders even without `-p` and counts their
+  contents (`6 excluded, 2 remote-only` where diff shows 5 and 1).
+
 - [ ] Make `diff -p` agree with push about remote-only folders that hold an
   excluded path: push keeps such a folder, but diff decides each folder's row
   before reading inside it and shows it as deleted. Older defect for

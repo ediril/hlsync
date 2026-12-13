@@ -34,22 +34,6 @@ $structuredData = [
     'downloadUrl' => 'https://pypi.org/project/hlsync/',
     'sameAs' => $repository,
     'license' => $repository . '/blob/main/LICENSE',
-    'offers' => [
-        [
-            '@type' => 'Offer',
-            'name' => 'PolyForm Strict license',
-            'description' => 'No charge for uses permitted by PolyForm Strict 1.0.0. Listed personal uses must have no anticipated commercial application. The license also permits use by listed organizations. No rights to modify, redistribute, or create works based on HLSync are granted.',
-            'price' => '0',
-            'priceCurrency' => 'USD',
-            'url' => $repository . '/blob/main/LICENSE',
-        ],
-        [
-            '@type' => 'Offer',
-            'name' => 'Commercial license',
-            'description' => 'Commercial use outside the permissions of PolyForm Strict 1.0.0 requires a separate paid agreement before use. Contact emrah@diril.org for pricing.',
-            'url' => ($canonicalUrl ?? $repository) . '#pricing',
-        ],
-    ],
 ];
 if ($socialImageUrl !== null) {
     $structuredData['image'] = $socialImageUrl;
@@ -141,7 +125,6 @@ function asset(string $path): string
         <nav class="site-nav" id="site-nav" aria-label="Primary navigation" data-nav>
             <a href="#workflow">Workflow</a>
             <a href="#principles">Safety</a>
-            <a href="#pricing">Pricing</a>
             <a href="https://pypi.org/project/hlsync/">PyPI <span aria-hidden="true">↗</span></a>
             <a class="nav-cta" href="<?= h($repository) ?>">GitHub <span aria-hidden="true">↗</span></a>
         </nav>
@@ -171,7 +154,7 @@ function asset(string $path): string
                 <div class="hero-meta" aria-label="Project metadata">
                     <div><span class="meta-label">transport</span><span class="meta-value">FTPS / SFTP</span></div>
                     <div><span class="meta-label">runtime</span><span class="meta-value">Python 3.10+</span></div>
-                    <div><span class="meta-label">license</span><span class="meta-value">PolyForm Strict</span></div>
+                    <div><span class="meta-label">license</span><span class="meta-value">MIT</span></div>
                 </div>
             </div>
 
@@ -240,7 +223,7 @@ function asset(string $path): string
                     <span class="step-number">03</span>
                     <div class="step-icon" aria-hidden="true">∆</div>
                     <h3>Read the diff</h3>
-                    <p>Compare local and remote files before changing either side. Routine output shows only what the push would change; <code>-x</code> adds exclusions and <code>--all</code> reveals the complete comparison.</p>
+                    <p>Compare local and remote files before changing either side. Routine output shows only what the push would change; <code>-a</code> reveals the complete comparison, including excluded paths.</p>
                     <code>hlsync diff</code>
                 </li>
                 <li>
@@ -291,44 +274,6 @@ function asset(string $path): string
                     <svg viewBox="0 0 160 80" aria-hidden="true"><path d="M4 60h34l15-36 28 46 19-30 14 20h42" /></svg>
                 </article>
             </div>
-        </section>
-
-        <section class="section pricing" id="pricing" aria-labelledby="pricing-title">
-            <div class="section-heading wide-heading">
-                <p class="eyebrow">Pricing</p>
-                <h2 id="pricing-title">Use under PolyForm Strict.<br>Commercial licensing available.</h2>
-                <p>PolyForm Strict 1.0.0 defines the uses available at no charge. Commercial use outside those permissions requires a separate paid agreement.</p>
-            </div>
-
-            <div class="pricing-grid">
-                <article class="license-card" aria-labelledby="noncommercial-title">
-                    <p class="license-label">POLYFORM STRICT 1.0.0</p>
-                    <h3 id="noncommercial-title">Free</h3>
-                    <p class="license-description">No charge for uses permitted by the license:</p>
-                    <ul class="license-features">
-                        <li>Any noncommercial purpose</li>
-                        <li>Listed personal uses, such as study and hobby projects, without any anticipated commercial application</li>
-                        <li>Use by the organizations listed in the license</li>
-                        <li>No rights to modify, redistribute, or create works based on HLSync are granted</li>
-                    </ul>
-                    <a class="text-link" href="<?= h($repository) ?>/blob/main/LICENSE">Read the free license <span aria-hidden="true">↗</span></a>
-                </article>
-
-                <article class="license-card license-card-commercial" aria-labelledby="commercial-title">
-                    <p class="license-label">COMMERCIAL</p>
-                    <h3 id="commercial-title">Contact for pricing</h3>
-                    <p class="license-description">For commercial use outside the free license's permissions, including:</p>
-                    <ul class="license-features">
-                        <li>Internal business deployments</li>
-                        <li>Client work and paid services</li>
-                        <li>Commercial products and hosted services</li>
-                    </ul>
-                    <a class="button-primary" href="mailto:emrah@diril.org?subject=HLSync%20commercial%20license">Request a commercial license <span aria-hidden="true">↗</span></a>
-                    <p class="license-agreement">A separate paid agreement is required before commercial use outside the free license's permissions.</p>
-                </article>
-            </div>
-
-            <p class="licensing-note">PolyForm Strict expressly permits use by listed organizations, such as charitable organizations, educational institutions, and government institutions, regardless of funding source or obligations resulting from funding. The <a href="<?= h($repository) ?>/blob/main/LICENSE">full license</a> governs; this summary grants no additional permissions. Unsure which applies? <a href="mailto:emrah@diril.org?subject=HLSync%20licensing%20question">Ask Emrah Diril</a>.</p>
         </section>
     </main>
 

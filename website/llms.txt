@@ -4,9 +4,9 @@
 
 HLSync is for developers who want a safer, repeatable alternative to manual FTP without adopting a full deployment stack. The local project is authoritative; the remote server is a deployment target. Push retains remote-only paths by default; `-p` / `--prune` opts into deleting selected remote-only paths after uploads succeed.
 
-## Licensing and pricing
+## License
 
-HLSync is source-available under PolyForm Strict 1.0.0. Use is free of charge for any noncommercial purpose, the listed personal uses without any anticipated commercial application, and use by the organizations listed in the license regardless of funding source or obligations resulting from funding. This license grants no rights to modify, redistribute, or create works based on HLSync. The full license governs; this summary grants no additional permissions. Commercial use outside those permissions requires a separate paid agreement before use. Contact emrah@diril.org for commercial pricing and licensing questions.
+HLSync is open source under the MIT License.
 
 ## Documentation
 
@@ -18,7 +18,7 @@ HLSync is source-available under PolyForm Strict 1.0.0. Use is free of charge fo
 - [Diff](https://github.com/ediril/hlsync/blob/main/docs/diff.md): Status markers and pruning previews.
 - [Push and pull](https://github.com/ediril/hlsync/blob/main/docs/push-and-pull.md): Conflicts, deletion, and safe file replacement.
 - [Changelog](https://github.com/ediril/hlsync/blob/main/CHANGELOG.md): Current version history and completed behavior changes.
-- [License](https://github.com/ediril/hlsync/blob/main/LICENSE): Full PolyForm Strict 1.0.0 terms defining permitted uses and restrictions. Commercial use outside those permissions requires a separate paid license. Contact emrah@diril.org for pricing.
+- [License](https://github.com/ediril/hlsync/blob/main/LICENSE): The MIT License text.
 
 ## Source
 
