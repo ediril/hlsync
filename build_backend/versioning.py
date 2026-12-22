@@ -19,10 +19,11 @@ def git_version(root: Path) -> str:
         not isinstance(version, str)
         or VERSION_PATTERN.fullmatch(version) is None
         or not isinstance(commit, str)
-        or re.fullmatch(r"[0-9a-f]{40}", commit) is None
+        # A full object ID: 40 hex digits for SHA-1, 64 for SHA-256 repositories.
+        or re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", commit) is None
     ):
         raise ValueError(
-            "version.json requires a valid starting version and a full commit SHA"
+            "version.json requires a valid starting version and a full commit ID"
         )
     major, work_day, increment = map(int, version.split("."))
     result = subprocess.run(

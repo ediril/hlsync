@@ -15,7 +15,9 @@ def versioning(monkeypatch):
 
 
 def git(root, *args, date=None):
-    env = dict(os.environ)
+    # Ignore the user's Git configuration, such as a SHA-256 default object
+    # format, so each test controls the repository it creates.
+    env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     if date:
         env.update(GIT_AUTHOR_DATE=date, GIT_COMMITTER_DATE=date)
     return subprocess.check_output(
@@ -75,6 +77,14 @@ def test_existing_version_continues_after_history_restart(tmp_path, versioning):
     assert versioning.git_version(tmp_path) == "1.16.8"
     commit(tmp_path, "2026-11-03T01:00:00-05:00")
     assert versioning.git_version(tmp_path) == "1.17.1"
+
+
+def test_sha256_repository_baseline(tmp_path, versioning):
+    git(tmp_path, "init", "-b", "main", "--object-format=sha256")
+    baseline = commit(tmp_path, "2026-12-22T01:00:00-05:00")
+    set_baseline(tmp_path, baseline, version="1.29.1")
+    commit(tmp_path, "2026-12-22T02:00:00-05:00")
+    assert versioning.git_version(tmp_path) == "1.29.2"
 
 
 def test_incomplete_history_and_backdated_days_are_rejected(tmp_path, versioning):
