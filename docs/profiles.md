@@ -21,11 +21,13 @@ hlsync create staging \
 ```
 
 `--host` defaults to the `PROD_FTPS_HOST` environment variable
-(`PROD_SFTP_HOST` for SFTP profiles), and `-r` is short for `--remote-root`. With the host set in your shell, a profile
-needs only a name and a remote root:
+(`PROD_SFTP_HOST` for SFTP profiles), and `-r` is short for `--remote-root`.
+The remote root defaults to the profile name, relative to the login folder, so
+with the host set in your shell a profile needs only a name:
 
 ```console
 export PROD_FTPS_HOST=ftp.example.com
+hlsync create staging                        # remote root: staging
 hlsync create staging -r /public_html/staging
 ```
 

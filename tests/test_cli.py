@@ -468,6 +468,25 @@ def test_create_takes_the_host_from_the_environment_when_omitted(
     )
 
 
+def test_create_defaults_the_remote_root_to_the_profile_name(tmp_path) -> None:
+    store = ConfigurationStore(tmp_path / "configs.json")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    assert invoke(
+        [
+            "create", "qubotu", "--host", "ftp.example.com",
+            "--local-root", str(workspace),
+        ],
+        store,
+    ) == (
+        0,
+        "Created FTPS profile 'qubotu'.\n"
+        f"Mapped '{workspace}' to 'qubotu:qubotu'.\n",
+        "",
+    )
+    assert store.load().profiles["qubotu"].remote_root == "qubotu"
+
+
 def test_add_prompts_for_another_local_root_when_current_is_declined(
     tmp_path, monkeypatch
 ) -> None:
@@ -692,8 +711,6 @@ def test_cli_refuses_invalid_profile_mutations(tmp_path) -> None:
 
     assert duplicate_status == 1 and "already exists" in duplicate_error
     assert missing_status == 1 and "does not exist" in missing_error
-    with pytest.raises(SystemExit):
-        run(["create", "unsafe", "--host", "ftp.example.com"], store=store)
     with pytest.raises(SystemExit):
         run(["p"], store=store)
 

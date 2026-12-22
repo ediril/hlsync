@@ -301,8 +301,10 @@ def _add_profile_options(parser: argparse.ArgumentParser, *, creating: bool) -> 
         "-r",
         "--remote-root",
         metavar="PATH",
-        required=creating,
-        help="server folder; a relative path starts at the login folder",
+        help=(
+            "server folder; a relative path starts at the login folder "
+            f"({default('the profile name')})"
+        ),
     )
     parser.add_argument(
         "--local-root",
@@ -454,7 +456,7 @@ def build_parser() -> argparse.ArgumentParser:
     create_parser = subparsers.add_parser(
         "create",
         help="create an FTPS or SFTP profile with a mapped local root",
-        usage="hlsync create PROFILE -r PATH [OPTIONS]",
+        usage="hlsync create PROFILE [-r PATH] [OPTIONS]",
         description=(
             "Create a profile using environment-variable credentials; SFTP "
             "also uses your SSH keys. Without --local-root, choose the current "
@@ -902,7 +904,7 @@ def _create_profile(
     profile = ProfileConfiguration(
         type=arguments.protocol,
         host=host,
-        remote_root=arguments.remote_root,
+        remote_root=arguments.remote_root or name,
         port=arguments.port,
         username_env=arguments.username_env,
         password_env=arguments.password_env,
