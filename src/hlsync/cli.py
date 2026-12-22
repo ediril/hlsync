@@ -914,8 +914,8 @@ def _create_profile(
     else:
         current_root = canonical_local_root(Path.cwd())
         prompt = (
-            f"Map current directory '{current_root}' to "
-            f"'{name}:{profile.remote_root}'? [Y/n] "
+            f"Map current directory '{current_root}' to folder "
+            f"'{profile.remote_root}' on {profile.host}? [Y/n] "
         )
         if _confirm(prompt, stdin, stdout, default=True):
             local_root = current_root
@@ -934,7 +934,8 @@ def _create_profile(
     source = "" if arguments.host else f" on {host} (from {host_env})"
     message = (
         f"Created {profile.type.upper()} profile '{name}'{source}.\n"
-        f"Mapped '{local_root}' to '{name}:{profile.remote_root}'."
+        f"Mapped '{local_root}' to folder '{profile.remote_root}' on "
+        f"{profile.host}."
     )
     _common_rule_store(store).load()
     store.save(configuration)

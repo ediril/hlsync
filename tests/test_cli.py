@@ -223,7 +223,7 @@ def test_profile_lifecycle_uses_production_credentials_and_version(
     assert (add_status, add_stdout, add_stderr) == (
         0,
         "Created FTPS profile 'client-site'.\n"
-        f"Mapped '{tmp_path}' to 'client-site:/public_html/site'.\n",
+        f"Mapped '{tmp_path}' to folder '/public_html/site' on ftp.example.com.\n",
         "",
     )
     assert (version_status, version_stdout, version_stderr) == (
@@ -424,9 +424,10 @@ def test_add_maps_the_current_directory_after_confirmation(
 
     assert result == (
         0,
-        f"Map current directory '{workspace}' to 'prod:/public_html'? [Y/n] "
+        f"Map current directory '{workspace}' to folder '/public_html' "
+        "on ftp.example.com? [Y/n] "
         "Created FTPS profile 'prod'.\n"
-        f"Mapped '{workspace}' to 'prod:/public_html'.\n",
+        f"Mapped '{workspace}' to folder '/public_html' on ftp.example.com.\n",
         "",
     )
     assert store.load().profiles["prod"].local_root == str(workspace)
@@ -450,7 +451,7 @@ def test_create_takes_the_host_from_the_environment_when_omitted(
     ) == (
         0,
         "Created FTPS profile 'prod' on ftp.example.com (from PROD_FTPS_HOST).\n"
-        f"Mapped '{workspace}' to 'prod:/site'.\n",
+        f"Mapped '{workspace}' to folder '/site' on ftp.example.com.\n",
         "",
     )
     other = tmp_path / "other"
@@ -481,7 +482,7 @@ def test_create_defaults_the_remote_root_to_the_profile_name(tmp_path) -> None:
     ) == (
         0,
         "Created FTPS profile 'qubotu'.\n"
-        f"Mapped '{workspace}' to 'qubotu:qubotu'.\n",
+        f"Mapped '{workspace}' to folder 'qubotu' on ftp.example.com.\n",
         "",
     )
     assert store.load().profiles["qubotu"].remote_root == "qubotu"
@@ -512,10 +513,11 @@ def test_add_prompts_for_another_local_root_when_current_is_declined(
 
     assert result == (
         0,
-        f"Map current directory '{current}' to 'prod:/public_html'? [Y/n] "
+        f"Map current directory '{current}' to folder '/public_html' "
+        "on ftp.example.com? [Y/n] "
         "What local folder should be mapped instead? "
         "Created FTPS profile 'prod'.\n"
-        f"Mapped '{selected}' to 'prod:/public_html'.\n",
+        f"Mapped '{selected}' to folder '/public_html' on ftp.example.com.\n",
         "",
     )
     assert store.load().profiles["prod"].local_root == str(selected)
