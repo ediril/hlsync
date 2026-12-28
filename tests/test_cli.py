@@ -1,5 +1,6 @@
 import io
 import re
+import shutil
 from pathlib import PurePosixPath
 
 import pytest
@@ -2059,3 +2060,75 @@ def test_push_stops_at_the_first_failure_and_counts_what_did_not_start(
         "0 completed, 1 failed, 2 not started.\n"
     )
     assert result[2].endswith("  failed  blocked: 550 Permission denied\n")
+
+
+def test_commands_handle_removed_working_directory(tmp_path, monkeypatch) -> None:
+    store = ConfigurationStore(tmp_path / "configs.json")
+    workspace = tmp_path / "workspace"
+    other = tmp_path / "other"
+    ephemeral = tmp_path / "dist"
+    workspace.mkdir()
+    other.mkdir()
+    ephemeral.mkdir()
+    (workspace / "index.html").write_text("hi", encoding="utf-8")
+
+    assert (
+        invoke(
+            [
+                "create",
+                "prod",
+                "--host",
+                "ftp.example.com",
+                "--remote-root",
+                "/public_html",
+                "--local-root",
+                str(workspace),
+            ],
+            store,
+        )[0]
+        == 0
+    )
+
+    monkeypatch.chdir(ephemeral)
+    ephemeral.rmdir()
+
+    assert invoke(["profiles"], store) == (0, "  prod\n", "")
+    assert invoke(["profile"], store) == (
+        0,
+        "No active profile. Use hlsync PROFILE COMMAND.\n",
+        "",
+    )
+    assert invoke(["profile", "prod"], store) == (0, "prod\n", "")
+    assert invoke(["root", "prod"], store) == (0, f"{workspace}\n", "")
+
+    prefixed_list = invoke(["prod", "list"], store)
+    assert prefixed_list[0] == 0
+    assert "  index.html\n" in prefixed_list[1]
+
+    implicit_list = invoke(["list"], store)
+    assert implicit_list[0] == 1
+    assert "current directory no longer exists" in implicit_list[2]
+    assert "hlsync PROFILE COMMAND" in implicit_list[2]
+
+    implicit_create = invoke(["create", "other", "--host", "ftp.example.com"], store)
+    assert implicit_create[0] == 1
+    assert "current directory no longer exists" in implicit_create[2]
+    assert "--local-root" in implicit_create[2]
+
+    explicit_create = invoke(
+        [
+            "create",
+            "other",
+            "--host",
+            "ftp.example.com",
+            "--local-root",
+            str(other),
+        ],
+        store,
+    )
+    assert explicit_create[0] == 0
+
+    shutil.rmtree(workspace)
+    missing_root = invoke(["prod", "list"], store)
+    assert missing_root[0] == 1
+    assert "local root is not an accessible directory" in missing_root[2]

@@ -912,7 +912,11 @@ def _create_profile(
     if arguments.local_root is not None:
         local_root = canonical_local_root(arguments.local_root)
     else:
-        current_root = canonical_local_root(Path.cwd())
+        current_root = canonical_local_root(
+            _require_current_directory(
+                "pass --local-root PATH or change to an existing directory"
+            )
+        )
         prompt = (
             f"Map current directory '{current_root}' to folder "
             f"'{profile.remote_root}' on {profile.host}? [Y/n] "
@@ -973,6 +977,34 @@ def _command_rules(
     )
 
 
+def _current_directory() -> Path | None:
+    try:
+        return Path.cwd().resolve(strict=True)
+    except OSError:
+        return None
+
+
+def _require_current_directory(guidance: str | None = None) -> Path:
+    try:
+        return Path.cwd().resolve(strict=True)
+    except OSError as error:
+        reason = (
+            "current directory no longer exists"
+            if isinstance(error, FileNotFoundError)
+            else f"current directory is not accessible: {error}"
+        )
+        if guidance is not None:
+            raise ConfigurationError(f"{reason}; {guidance}") from error
+        raise ConfigurationError(reason) from error
+
+
+def _active_profile(
+    configuration: ApplicationConfiguration,
+) -> tuple[str, ProfileConfiguration] | None:
+    current = _current_directory()
+    return configuration.profile_for_path(current) if current is not None else None
+
+
 def _resolve_profile(
     arguments: argparse.Namespace, store: ConfigurationStore
 ) -> tuple[ApplicationConfiguration, str, ProfileConfiguration]:
@@ -985,7 +1017,11 @@ def _resolve_profile(
         )
     supplied_name = prefix_name or positional_name
     if supplied_name is None:
-        active = configuration.profile_for_path(Path.cwd().resolve(strict=True))
+        current = _require_current_directory(
+            "change to an existing directory or prefix the command with a "
+            "profile (hlsync PROFILE COMMAND)"
+        )
+        active = configuration.profile_for_path(current)
         if active is None:
             raise ConfigurationError(
                 "current directory is not inside a mapped profile; prefix the "
@@ -1004,8 +1040,18 @@ def _effective_current_directory(
     profile_root: Path,
 ) -> Path:
     if getattr(arguments, "profile_prefix", None) is not None:
-        return profile_root.resolve(strict=True)
-    return Path.cwd().resolve(strict=True)
+        try:
+            resolved = profile_root.resolve(strict=True)
+        except OSError as error:
+            raise ConfigurationError(
+                f"local root is not an accessible directory: {profile_root}"
+            ) from error
+        if not resolved.is_dir():
+            raise ConfigurationError(
+                f"local root is not an accessible directory: {profile_root}"
+            )
+        return resolved
+    return _require_current_directory()
 
 
 def _connect(arguments: argparse.Namespace, store: ConfigurationStore) -> str:
@@ -1565,7 +1611,7 @@ def _list_profiles(store: ConfigurationStore) -> str:
     if not configuration.profiles:
         return "No profiles configured."
 
-    active = configuration.profile_for_path(Path.cwd().resolve(strict=True))
+    active = _active_profile(configuration)
     active_name = active[0] if active is not None else None
     return "\n".join(
         f"{'*' if name == active_name else ' '} {name}"
@@ -1583,7 +1629,7 @@ def _show_profile(
     )
     if implicit:
         configuration = store.load()
-        active = configuration.profile_for_path(Path.cwd().resolve(strict=True))
+        active = _active_profile(configuration)
         if active is None:
             return "No active profile. Use hlsync PROFILE COMMAND."
         name, profile = active
