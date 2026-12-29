@@ -13,6 +13,9 @@
 
 ### Added
 
+- Tab completion in zsh and bash via `hlsync setup`, completing commands,
+  profile names (including leading profile prefixes), options and choices, and
+  local paths (rooted at the profile's folder when a profile prefix is used).
 - Suggest `--keep-remote` only when a dry push plans remote deletions and the
   option was not supplied.
 - Announce each remote directory before diff reads it, so slow or unchanged

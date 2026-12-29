@@ -91,21 +91,30 @@ and suggests `hlsync PROFILE COMMAND`. Commands that require a profile need
 that explicit profile prefix. Named and inferred lookups both require
 `--details` for the full view.
 
-To switch to a profile's folder, run `hlsync setup` once. It adds a small
-`hlsync` shell function to `~/.zshrc` or `~/.bashrc`, chosen from `$SHELL`.
-Open a new terminal, and then:
+To switch to a profile's folder and enable tab completion, run `hlsync setup`
+once. It adds a small `hlsync` shell function and completion handler to
+`~/.zshrc` or `~/.bashrc`, chosen from `$SHELL`. Open a new terminal (or source
+the startup file), and then:
 
 ```console
 hlsync cd staging   # change to the staging profile's local root
 hlsync cd           # back to the current profile's root from a subfolder
 ```
 
+Tab completes commands, profile names (both after `cd`/`profile`/`update`/etc.
+and as a leading `PROFILE COMMAND` prefix), options and option choices such as
+`--protocol`, and local paths. With a leading profile prefix such as
+`hlsync staging push <Tab>`, Tab completes paths inside that profile's local
+root even from outside it. Completion stays local and never connects to a
+remote server. In zsh, completion requires zsh's completion system (`compinit`,
+already enabled by Oh My Zsh and most zsh configurations).
+
 A program cannot change its shell's directory, so `cd` needs that function;
 without it, `hlsync cd` explains how to run `setup`. The function only handles
-`hlsync cd`; every other command runs `hlsync` unchanged. Running `setup` again
-updates the function in place, and a symlinked startup file stays a symlink.
-Without setup, `root` prints only the path, so `cd "$(hlsync root staging)"`
-also works.
+`hlsync cd`; flags like `hlsync cd --help` and every other command run `hlsync`
+unchanged. Running `setup` again updates the block in place, and a symlinked
+startup file stays a symlink. Without setup, `root` prints only the path, so
+`cd "$(hlsync root staging)"` also works.
 
 An unqualified profile-aware command fails outside every mapped root. When you
 intentionally need to operate from elsewhere—or override the profile inferred

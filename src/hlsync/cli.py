@@ -19,6 +19,7 @@ from hlsync.comparison import (
     build_comparison,
     mark_untraversed_directories,
 )
+from hlsync.completion import complete_words
 from hlsync.config import (
     PROTOCOLS,
     ApplicationConfiguration,
@@ -57,6 +58,7 @@ from hlsync.shell import (
     ShellSetupError,
     display_path,
     install_shell_function,
+    login_shell,
     startup_file,
 )
 from hlsync.snapshot import (
@@ -166,6 +168,8 @@ PROFILE_AWARE_COMMANDS = frozenset(
         "include",
     }
 )
+COMPLETE = "__complete"
+"""The hidden command the shell completion function calls."""
 
 
 def _add_included_only_argument(parser: argparse.ArgumentParser) -> None:
@@ -395,8 +399,8 @@ def _could_be_command(value: str) -> bool:
 def _resolve_invocation(
     raw_arguments: list[str],
     *,
-    stdin: TextIO,
-    stdout: TextIO,
+    stdin: TextIO | None = None,
+    stdout: TextIO | None = None,
 ) -> tuple[list[str], str | None]:
     if not raw_arguments or raw_arguments[0].startswith("-"):
         return raw_arguments, None
@@ -851,11 +855,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser(
         "setup",
-        help="enable 'hlsync cd' in your zsh or bash startup file",
+        help="enable 'hlsync cd' and tab completion in zsh or bash",
         description=(
-            "Add a small hlsync shell function to ~/.zshrc or ~/.bashrc, "
-            "chosen from $SHELL, so 'hlsync cd PROFILE' changes directory. "
-            "Running it again updates the function in place."
+            "Add the hlsync shell function and tab completion to ~/.zshrc or "
+            "~/.bashrc, chosen from $SHELL, so 'hlsync cd PROFILE' changes "
+            "directory and Tab completes commands, profiles, options, and "
+            "paths. Running it again updates the block in place."
         ),
     )
     help_parser = subparsers.add_parser("help", help="show command help")
@@ -1653,8 +1658,9 @@ def _show_profile(
 
 def _setup_shell() -> str:
     try:
+        shell = login_shell()
         path = startup_file()
-        replaced = install_shell_function(path)
+        replaced = install_shell_function(path, shell)
     except ShellSetupError as error:
         raise ConfigurationError(str(error)) from error
     except OSError as error:
@@ -1662,9 +1668,10 @@ def _setup_shell() -> str:
     shown = display_path(path)
     action = "Updated" if replaced else "Added"
     return (
-        f"{action} the hlsync shell function in {shown}.\n"
+        f"{action} the hlsync shell setup in {shown}.\n"
         f"Open a new terminal, or run: source {shown}\n"
-        "Then 'hlsync cd PROFILE' changes to that profile's local root."
+        "Then 'hlsync cd PROFILE' changes to that profile's local root, "
+        "and Tab completes commands, profiles, options, and paths."
     )
 
 
@@ -3248,6 +3255,41 @@ def _show_help(
     return subparser.choices[resolved].format_help().rstrip()
 
 
+def _run_completion(
+    words: list[str],
+    store: ConfigurationStore,
+    parser: argparse.ArgumentParser,
+    stdout: TextIO,
+) -> int:
+    try:
+        configuration = store.load()
+    except (ConfigurationError, OSError):
+        return 0
+    try:
+        cwd: Path | None = Path.cwd()
+    except OSError:
+        cwd = None
+    result = complete_words(
+        words,
+        configuration,
+        parser,
+        canonical_commands=CANONICAL_COMMANDS,
+        command_aliases=COMMAND_ALIASES,
+        profile_aware_commands=PROFILE_AWARE_COMMANDS,
+        max_upload_jobs=MAX_UPLOAD_JOBS,
+        resolve_invocation=lambda raw: _resolve_invocation(
+            raw, stdin=None, stdout=None
+        ),
+        cwd=cwd,
+    )
+    if result.mode == "candidates":
+        for item in result.items:
+            print(item, file=stdout)
+    elif result.base_directory is not None:
+        print(result.base_directory, file=stdout)
+    return result.exit_status
+
+
 def run(
     argv: Sequence[str] | None = None,
     *,
@@ -3258,6 +3300,13 @@ def run(
 ) -> int:
     parser = build_parser()
     raw_arguments = list(sys.argv[1:] if argv is None else argv)
+    if raw_arguments[:1] == [COMPLETE]:
+        return _run_completion(
+            raw_arguments[1:],
+            store or ConfigurationStore(),
+            parser,
+            stdout,
+        )
     try:
         raw_arguments, profile_prefix = _resolve_invocation(
             raw_arguments,
