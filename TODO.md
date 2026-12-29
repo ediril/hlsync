@@ -229,6 +229,13 @@
 - [ ] Match Git for negated folders: pathspec expands `!notes/` to every file
   inside `notes`, re-including files that another pattern such as `*.log`
   ignores; Git re-includes only the folder.
+- [ ] Design interactive subselection from a live push scan so reviewing
+  changes and deploying a subset takes one remote scan instead of `diff`
+  followed by retyping paths into `push`: weigh a numbered-list prompt
+  (`all`, `1,2`, `1-3`, `-4`, `n`) against a checkbox TUI (toggling files and
+  folders), and decide whether it is opt-in (`push -i`) or `push`'s default
+  interactive behavior (with `-y` to skip), keeping `diff` as the read-only
+  comparison.
 - [ ] Characterize and scale structured rule matching without requiring user
   discipline:
   - [x] Replace raw Gitignore entries with explicit, stable-ID HLSync rules and
