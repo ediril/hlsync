@@ -20,7 +20,7 @@ Git shows its cause there.
 
 Exclusions protect both sides: `push -p` never deletes the remote copy of an
 excluded file. To delete one, include it for that command with `-x`, as in
-`hlsync push -p -x privacy.php`; review with `--dry` first. Remote exclusion
+`hlsync push -p -x privacy.php`; review with `diff -p -x` first. Remote exclusion
 rules protect paths even then.
 
 An excluded folder covers everything inside it, including paths that no rule

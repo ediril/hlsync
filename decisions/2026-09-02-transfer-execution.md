@@ -1,13 +1,14 @@
 # Transfer execution
 
 Date: 2026-09-02
+Updated: 2026-12-29 — removed dry-run mode from transfer execution (`diff` is
+the sole read-only preview).
 
 ## Decision
 
-Push, pull, and dry push consume one deterministic ordered operation stream.
-The executor performs preflight and preserves create-before-upload and
-file-before-directory deletion ordering. Dry push uses that same executor with
-mutations disabled, including timestamp changes and artifact recovery.
+Push and pull consume one deterministic ordered operation stream. The executor
+performs preflight and preserves create-before-upload and file-before-directory
+deletion ordering.
 
 Push uploads through a unique staging file beside the destination, verifies
 size and server-observed timestamp, and installs it by rename. Replacement
@@ -16,11 +17,11 @@ and read-back guarantees are defined in the
 [remote metadata decision](2026-09-13-remote-listings.md); remote permissions
 remain governed by [server policy](2026-09-13-server-permissions.md).
 
-Artifact recovery occurs while selected remote directories are read. Live push
-repairs exact HLSync-owned artifacts; dry push projects those repairs into its
-snapshot without mutation. Remote-excluded directories are never entered for
-recovery or transfer. Reserved artifacts use the `.hlsync-` namespace; artifacts
-from obsolete runtime names are not recovered.
+Artifact recovery occurs while selected remote directories are read. Push
+repairs exact HLSync-owned artifacts before comparing that folder.
+Remote-excluded directories are never entered for recovery or transfer.
+Reserved artifacts use the `.hlsync-` namespace; artifacts from obsolete
+runtime names are not recovered.
 
 Pull replaces only changed existing local files. It downloads and syncs a
 temporary file beside the destination, verifies size, preserves local
@@ -47,8 +48,7 @@ refuses an extra session, the push continues with the sessions already open,
 because shared hosts cap connections per account.
 
 The executor emits successful-operation events after completion and failure
-events when they occur. Dry push uses the same callback for
-planned operations. Byte-send events belong to the transport; bytes sent are
+events when they occur. Byte-send events belong to the transport; bytes sent are
 not installed files until verification and rename finish. Display observes these
 events and never decides transfer completion or pruning eligibility.
 
@@ -59,7 +59,6 @@ refresh rates, summaries, and optional tips belong in `docs/` and commit history
 
 ## Rationale
 
-A shared executor prevents dry-run plans from drifting away from execution.
 Per-file staging makes replacement recoverable within FTP's capabilities.
 Independent sessions are how established FTP clients parallelize transfers, and
 each file stays an atomic staged unit, so concurrency changes throughput without
@@ -74,7 +73,6 @@ events prevent presentation from claiming success before verification.
 
 ## Intentionally excluded
 
-- Mutations in dry-run mode or treating a dry run as a write-permission check.
 - A profile-wide artifact sweep or preliminary traversal to count work.
 - Project-wide transactions, concurrent push commands against one profile, or
   resumable partial uploads.

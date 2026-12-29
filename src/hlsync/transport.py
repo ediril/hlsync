@@ -43,7 +43,6 @@ class _HLSyncArtifact:
 
 @dataclass(frozen=True)
 class _ArtifactRecoveryPlan:
-    projected: TreeSnapshot
     uploads_to_remove: tuple[str, ...]
     backups_to_remove: tuple[str, ...]
     backups_to_restore: tuple[tuple[str, str], ...]
@@ -273,7 +272,6 @@ class RemoteTransport(ABC):
         starts: tuple[PurePosixPath, ...] = (PurePosixPath(),),
         traverse_excluded: bool = False,
         artifact_recovery: Callable[[str], None] | None = None,
-        artifact_preview: Callable[[str], None] | None = None,
         directory_progress: Callable[[PurePosixPath], None] | None = None,
         directory_counts: Callable[[int, int], None] | None = None,
         file_progress: Callable[[int, int], None] | None = None,
@@ -309,24 +307,13 @@ class RemoteTransport(ABC):
             )
             record_listed(relative_directory)
             if artifact_recovery is not None:
-                recoveries = self._recover_artifacts(listing, selector, rules)
+                recoveries = self._recover_artifacts(listing, selector)
                 for recovery in recoveries:
                     artifact_recovery(recovery)
                 if recoveries:
                     listing = self.list_directory(
                         relative_directory, rules, file_progress=file_progress
                     )
-            elif artifact_preview is not None:
-                recovery = self._plan_artifact_recovery(listing, selector, rules)
-                for path in recovery.uploads_to_remove:
-                    artifact_preview(f"Would remove abandoned upload '{path}'.")
-                for path in recovery.backups_to_remove:
-                    artifact_preview(f"Would remove old backup '{path}'.")
-                for _, destination in recovery.backups_to_restore:
-                    artifact_preview(
-                        f"Would restore interrupted replacement '{destination}'."
-                    )
-                listing = recovery.projected
             descendants: list[PurePosixPath] = []
             for entry in listing.entries:
                 relative_path = entry.path
@@ -457,7 +444,6 @@ class RemoteTransport(ABC):
         self,
         listing: TreeSnapshot,
         selector: FileSelection | None,
-        rules: RuleSet,
     ) -> _ArtifactRecoveryPlan:
         entries = {entry.path: entry for entry in listing.entries}
         artifacts = tuple(
@@ -476,9 +462,6 @@ class RemoteTransport(ABC):
         uploads = tuple(
             artifact.path for artifact in artifacts if artifact.kind == "upload"
         )
-        projected = dict(entries)
-        for path in uploads:
-            projected.pop(path)
 
         backups_by_destination: dict[str, list[_HLSyncArtifact]] = {}
         for artifact in artifacts:
@@ -498,24 +481,10 @@ class RemoteTransport(ABC):
                 )
             if destination in entries:
                 for backup in backups:
-                    projected.pop(backup.path)
                     obsolete_backups.append(backup.path)
                 continue
-            backup = backups[0]
-            projected.pop(backup.path)
-            source = entries[backup.path]
-            projected[destination] = TreeEntry(
-                destination,
-                "file",
-                size=source.size,
-                modified_ns=source.modified_ns,
-                timestamp_precision_ns=source.timestamp_precision_ns,
-                excluded=rules.excludes(destination, target="local"),
-                remote_excluded=rules.excludes(destination, target="remote"),
-            )
-            restorations.append((backup.path, destination))
+            restorations.append((backups[0].path, destination))
         return _ArtifactRecoveryPlan(
-            TreeSnapshot(tuple(projected[path] for path in sorted(projected))),
             uploads,
             tuple(obsolete_backups),
             tuple(restorations),
@@ -525,9 +494,8 @@ class RemoteTransport(ABC):
         self,
         listing: TreeSnapshot,
         selector: FileSelection | None,
-        rules: RuleSet,
     ) -> tuple[str, ...]:
-        recovery = self._plan_artifact_recovery(listing, selector, rules)
+        recovery = self._plan_artifact_recovery(listing, selector)
         messages: list[str] = []
         for path in recovery.uploads_to_remove:
             self.delete_path(path, is_directory=False)

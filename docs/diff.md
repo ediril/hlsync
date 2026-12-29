@@ -85,7 +85,7 @@ files that no longer exist locally:
 ```console
 hlsync diff -x collectiq/data
 hlsync pull -x collectiq/data/.waitlist.sqlite
-hlsync push -x collectiq/data --dry
+hlsync push -x collectiq/data
 hlsync push -p -x privacy.php
 ```
 

@@ -203,8 +203,6 @@ def _active_options(arguments: argparse.Namespace) -> str | None:
         options.append("prune remote-only paths (-p)")
     if getattr(arguments, "force", False):
         options.append("overwrite newer destinations (--force)")
-    if getattr(arguments, "dry", False):
-        options.append("dry run (--dry)")
     if getattr(arguments, "paged", False):
         options.append("paged output (--paged)")
     if getattr(arguments, "resume", None) is not None:
@@ -784,8 +782,7 @@ def build_parser() -> argparse.ArgumentParser:
             "recursively. Directory PATHs are also recursive; use -s for "
             "immediate contents only. Remote-only paths are kept unless "
             "-p is given, and a remote file is replaced only when the local "
-            "copy is newer unless --force is given. Use --dry to "
-            "preview the exact push without changing either side."
+            "copy is newer unless --force is given."
         ),
         "pull": (
             "Pull requires a PATH. A directory PATH is shallow unless -r; "
@@ -804,7 +801,7 @@ def build_parser() -> argparse.ArgumentParser:
                     if command == "pull"
                     else "hlsync [PROFILE] push [PATH ...] [-r | -s] [-x]"
                 )
-                + (" [-p] [--force] [--dry] [-j N]" if command == "push" else "")
+                + (" [-p] [--force] [-j N]" if command == "push" else "")
             ),
         )
         _add_include_excluded_argument(transfer_parser)
@@ -825,11 +822,6 @@ def build_parser() -> argparse.ArgumentParser:
                 "--prune",
                 action="store_true",
                 help="delete selected remote-only paths",
-            )
-            transfer_parser.add_argument(
-                "--dry",
-                action="store_true",
-                help="show the exact push without changing either side",
             )
             transfer_parser.add_argument(
                 "-j",
@@ -2504,7 +2496,6 @@ def _build_plan(
     *,
     direction: str,
     progress: TextIO,
-    recover_artifacts: bool = True,
 ) -> tuple[TreeSnapshot, TreeSnapshot, ComparisonPlan]:
     selector = _file_selection(arguments, root)
     prune_remote = direction == "push" and getattr(arguments, "prune", False)
@@ -2526,19 +2517,15 @@ def _build_plan(
     print("Reading remote files...", file=progress, flush=True)
 
     with DirectoryReadProgress(progress) as reading:
-        artifact_options: dict[str, Callable[[str], None]] = {}
-        if direction == "push":
-            option = "artifact_recovery" if recover_artifacts else "artifact_preview"
-            artifact_options[option] = reading.message
         remote = transport.snapshot(
             rules,
             selector,
             starts=starts,
             traverse_excluded=False,
+            artifact_recovery=reading.message if direction == "push" else None,
             directory_progress=reading.reading,
             directory_counts=reading.counts,
             file_progress=reading.file_read,
-            **artifact_options,
         )
     print("Comparing local and remote files...", file=progress, flush=True)
     comparison_selection = (
@@ -2954,7 +2941,7 @@ def _hidden_summary(
     if "remote-only" in hidden and direction == "push" and not arguments.prune:
         hints.append(
             "-p previews deleting remote-only"
-            if diff or arguments.dry
+            if diff
             else "-p deletes remote-only"
         )
     if diff:
@@ -2987,7 +2974,6 @@ def _format_transfer(
     name: str,
     result: TransferResult,
     *,
-    dry_run: bool = False,
     connections: int = 0,
 ) -> str:
     direction = result.plan.direction.capitalize()
@@ -3012,11 +2998,7 @@ def _format_transfer(
             if connections
             else ""
         )
-        lines = (
-            [f"Dry push: {count} planned change{'s' if count != 1 else ''}."]
-            if dry_run
-            else [f"{direction} complete: {changes}{over}."]
-        )
+        lines = [f"{direction} complete: {changes}{over}."]
     if result.plan.direction == "pull":
         skipped = [entry for entry in result.plan.entries if entry.action == "skip"]
         if skipped:
@@ -3060,9 +3042,7 @@ def _byte_label(size: int) -> str:
 
 
 class _UploadProgress:
-    def __init__(
-        self, output: TextIO, uploads: dict[str, int], *, dry_run: bool,
-    ) -> None:
+    def __init__(self, output: TextIO, uploads: dict[str, int]) -> None:
         self.output = output
         self.uploads = uploads
         self.total_bytes = sum(uploads.values())
@@ -3072,13 +3052,11 @@ class _UploadProgress:
         self.last_draw = 0.0
         self.visible = False
         self.terminal = bool(
-            uploads and not dry_run and output.isatty()
-            and os.environ.get("TERM") != "dumb"
+            uploads and output.isatty() and os.environ.get("TERM") != "dumb"
         )
         if uploads:
-            label = "Planned uploads" if dry_run else "Uploading"
             print(
-                f"{label}: {len(uploads)} files · {_byte_label(self.total_bytes)}.",
+                f"Uploading: {len(uploads)} files · {_byte_label(self.total_bytes)}.",
                 file=output, flush=True,
             )
 
@@ -3156,9 +3134,7 @@ def _transfer(
             _command_rules(arguments, store, profile),
             direction=arguments.command,
             progress=progress,
-            recover_artifacts=not getattr(arguments, "dry", False),
         )
-        dry_run = getattr(arguments, "dry", False)
         upload_paths = {
             entry.path for entry in plan.entries
             if entry.action in {"upload", "replace-remote"}
@@ -3168,7 +3144,7 @@ def _transfer(
             for entry in local.entries
             if entry.path in upload_paths
         } if arguments.command == "push" else {}
-        feedback = _UploadProgress(progress, uploads, dry_run=dry_run)
+        feedback = _UploadProgress(progress, uploads)
         executable_actions = {
             "create-remote",
             "upload",
@@ -3177,7 +3153,7 @@ def _transfer(
             "delete-remote",
         }
         has_work = any(entry.action in executable_actions for entry in plan.entries)
-        if has_work and not dry_run and transport.missing_remote_root:
+        if has_work and transport.missing_remote_root:
             transport.create_remote_root()
             print(
                 f"Created remote root {transport.remote_root}.",
@@ -3188,18 +3164,14 @@ def _transfer(
             _open_upload_sessions(
                 profile, arguments.jobs, len(uploads), sessions, progress
             )
-            if uploads and not dry_run
+            if uploads
             else ()
         )
         if has_work:
             progress_message = (
-                "Dry push..."
-                if dry_run
-                else (
-                    "Pushing changes..."
-                    if arguments.command == "push"
-                    else "Pulling changes..."
-                )
+                "Pushing changes..."
+                if arguments.command == "push"
+                else "Pulling changes..."
             )
             print(progress_message, file=progress, flush=True)
         try:
@@ -3211,8 +3183,7 @@ def _transfer(
                 remote=remote,
                 transport=transport,
                 progress=feedback.report,
-                dry_run=dry_run,
-                byte_progress=feedback.advance if uploads and not dry_run else None,
+                byte_progress=feedback.advance if uploads else None,
                 upload_sessions=upload_sessions,
             )
         finally:
@@ -3220,8 +3191,7 @@ def _transfer(
     message = _format_transfer(
         name,
         result,
-        dry_run=dry_run,
-        connections=len(upload_sessions) + 1 if uploads and not dry_run else 0,
+        connections=len(upload_sessions) + 1 if uploads else 0,
     )
     if result.succeeded:
         named_folders = frozenset(

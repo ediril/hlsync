@@ -276,10 +276,7 @@ def test_profile_lifecycle_uses_production_credentials_and_version(
     assert "-p, --prune" in push_help
     assert "Remote-only paths are kept unless -p is given" in compact_push_help
     assert "--force" in push_help
-    assert "--dry" in push_help
-    assert "preview the exact push without changing either side" in (
-        compact_push_help
-    )
+    assert "--dry" not in push_help
     assert "--keep-remote" not in push_help
     assert "With no PATH, push the current subtree recursively." in (
         compact_push_help
@@ -1020,15 +1017,12 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
             starts=(PurePosixPath(),),
             traverse_excluded=False,
             artifact_recovery=None,
-            artifact_preview=None,
             directory_progress=None,
             directory_counts=None,
             file_progress=None,
         ):
             snapshot_traversal.append(traverse_excluded)
-            artifact_recovery_callbacks.append(
-                (artifact_recovery, artifact_preview)
-            )
+            artifact_recovery_callbacks.append(artifact_recovery)
             if directory_progress is not None:
                 directory_progress(PurePosixPath())
             if directory_counts is not None:
@@ -1390,34 +1384,17 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
         run(["pull"], store=store)
 
     monkeypatch.chdir(source)
-    dry_push = invoke(["push", "--dry"], store)
-    assert dry_push[0] == 0
-    assert "Options: dry run (--dry).\n" in dry_push[2]
-    assert "Dry push...\n" in dry_push[2]
-    assert "  + src/nested/child.py\n" in dry_push[2]
-    assert "planned changes.\n" in dry_push[1]
-    assert "  - " not in dry_push[2]
-    dry_pruned_push = invoke(["push", "--dry", "-p"], store)
-    assert dry_pruned_push[0] == 0
-    # Pruning keeps the excluded remote copy and counts it as skipped.
-    assert "debug.log" not in dry_pruned_push[2]
-    assert dry_pruned_push[1].endswith("Skipped: 1 excluded\n")
-    colored_dry_push = invoke(
-        ["push", "--dry"],
-        store,
-        terminal_progress=True,
-    )
-    assert "\033[38;5;82m+ src/nested/child.py\033[0m\n" in (
-        colored_dry_push[2]
-    )
-    assert artifact_recovery_callbacks[-1][0] is None
-    assert artifact_recovery_callbacks[-1][1] is not None
-    assert operations == []
-
     recursive_push = invoke(["push"], store)
     assert recursive_push[0] == 0
+    assert artifact_recovery_callbacks[-1] is not None
     assert all(operation[0] != "delete" for operation in operations)
     assert ("upload", "src/nested/child.py", b"child", 5, False) in operations
+    operations.clear()
+    pruned_push = invoke(["push", "-p"], store)
+    assert pruned_push[0] == 0
+    # Pruning keeps the excluded remote copy and counts it as skipped.
+    assert "debug.log" not in pruned_push[2]
+    assert pruned_push[1].endswith("Skipped: 1 excluded\n")
     operations.clear()
     explicit_recursive_push = invoke(["push", "."], store)
     assert explicit_recursive_push[0] == 0
@@ -1428,10 +1405,6 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
     assert "Options: shallow (-s)." in shallow_push[2]
     assert all("nested" not in operation[1] for operation in operations)
     operations.clear()
-    shallow_dry = invoke(["push", "--shallow", "--dry"], store)
-    assert shallow_dry[0] == 0
-    assert "child.py" not in shallow_dry[2]
-    assert operations == []
 
     monkeypatch.chdir(workspace)
     remote_listing = invoke(["list", "--remote"], store)
@@ -1472,7 +1445,6 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
     assert "0/2 installed" in colored_push[2]
     assert "2/2 installed · 23 B/23 B sent" in colored_push[2]
     assert "\r" not in push_result[2]
-    assert "installed ·" not in colored_dry_push[2]
     unchanged_push = invoke(["push", "same.txt"], store)
     assert "Pushing changes..." not in unchanged_push[2]
     assert unchanged_push[1] == (

@@ -427,41 +427,24 @@ def test_push_artifact_recovery_cleans_staging_and_restores_missing_destination(
         )
 
     monkeypatch.setattr(transport, "list_directory", list_directory)
-    preview_messages = []
-    previewed_directories = []
-    preview = transport.snapshot(
-        RuleSet(),
-        FileSelector("templates/*"),
-        artifact_preview=preview_messages.append,
-        directory_progress=previewed_directories.append,
-    )
-
-    assert listed_directories == [".", "templates"]
-    assert [path.as_posix() for path in previewed_directories] == [
-        ".",
-        "templates",
-    ]
-    assert client.deleted == []
-    assert client.renamed == []
-    assert [entry.path for entry in preview.entries] == [
-        "templates/about.php",
-        "templates/missing.php",
-    ]
-    assert preview_messages == [
-        f"Would remove abandoned upload '{upload}'.",
-        f"Would remove old backup '{old_backup}'.",
-        "Would restore interrupted replacement 'templates/missing.php'.",
-    ]
-
-    listed_directories.clear()
     messages = []
-    transport.snapshot(
+    visited_directories = []
+    recovered = transport.snapshot(
         RuleSet(),
         FileSelector("templates/*"),
         artifact_recovery=messages.append,
+        directory_progress=visited_directories.append,
     )
 
     assert listed_directories == [".", "templates", "templates"]
+    assert [path.as_posix() for path in visited_directories] == [
+        ".",
+        "templates",
+    ]
+    assert [entry.path for entry in recovered.entries] == [
+        "templates/about.php",
+        "templates/missing.php",
+    ]
     assert client.deleted == [upload, old_backup]
     assert client.renamed == [(missing_backup, "templates/missing.php")]
     assert messages == [
@@ -683,10 +666,6 @@ def test_cli_shallow_scope_and_recursive_defaults_over_ftps(
     assert "nested/ ▸" in output and "orphan" not in output
     assert "child.txt" not in output and "keep.txt" not in output
     assert visited == ["."]
-    _, progress = invoke(["push", "--shallow", "--dry"])
-    assert "  + top.txt" in progress
-    assert "child.txt" not in progress
-    assert visited == ["."]
     assert not (remote_root / "top.txt").exists()
     invoke(["push", "-s"])
     assert visited == ["."]
@@ -731,14 +710,13 @@ def test_gitignore_pruning_and_override_over_ftps(
         local = snapshot_local(local_root, rules)
         remote = transport.snapshot(rules)
         plan = build_comparison(local, remote, prune_remote=True)
-        for dry in (True, False):
-            execute_transfer(
-                plan, local_root=local_root, local=local, remote=remote,
-                transport=transport, dry_run=dry,
-            )
-            if dry:
-                assert (remote_root / "ignored.txt").read_text() == "old"
-                assert (remote_root / "deploy.txt").read_text() == "old"
+        execute_transfer(
+            plan,
+            local_root=local_root,
+            local=local,
+            remote=remote,
+            transport=transport,
+        )
         # Pruning leaves a Git-ignored remote copy alone.
         assert (remote_root / "ignored.txt").read_text() == "old"
         assert (remote_root / "deploy.txt").read_text() == "local"
@@ -922,7 +900,6 @@ def test_push_creates_every_missing_folder_of_the_remote_root(
         "+  l assets/\n+  l   img/\n+  l     logo.svg\n+  l   app.js\n"
         "+  l index.html\n"
     )
-    assert invoke("push", "--dry")[0] == 0
     assert not (remote_root / "site").exists()
 
     # A named folder creates the root and every folder above it.

@@ -91,7 +91,6 @@ hlsync include 'static/*.webp'   # bring back Git-ignored files
 hlsync rules                     # show rules and applied .gitignore patterns
 hlsync list -r                   # local tree with exclusions marked
 hlsync diff                      # what push would change, read-only
-hlsync push --dry                # preview the exact push
 hlsync push                      # upload new and changed files
 hlsync pull index.html           # replace a local file from the server
 ```

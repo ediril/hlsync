@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Remove `push --dry` (and its dry-run transfer/artifact-preview path); use
+  `hlsync diff` to preview changes.
 - License HLSync under MIT instead of PolyForm Strict 1.0.0; drop commercial licensing
   and the website's pricing section.
 - Remove the trailing `--keep-remote` reminder from push summaries.

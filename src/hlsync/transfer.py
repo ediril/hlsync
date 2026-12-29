@@ -186,7 +186,6 @@ def _push_files(
     transport: RemoteTransport,
     progress: TransferProgress | None,
     operations: tuple[TransferOperation, ...],
-    dry_run: bool,
     byte_progress: Callable[[int], None] | None,
     upload_sessions: Sequence[RemoteTransport],
 ) -> tuple[set[str], list[TransferIssue], int]:
@@ -213,8 +212,7 @@ def _push_files(
     for operation in (item for item in operations if item.action == "create"):
         started += 1
         try:
-            if not dry_run:
-                transport.make_directory(operation.path)
+            transport.make_directory(operation.path)
         except PathOperationError as error:
             return fail(TransferIssue(operation.path, str(error)))
         if progress is not None:
@@ -236,16 +234,15 @@ def _push_files(
             )
         path = local_root / Path(*PurePosixPath(operation.path).parts)
         try:
-            if not dry_run:
-                with path.open("rb") as source:
-                    session.upload_file(
-                        source,
-                        operation.path,
-                        size=metadata.size,
-                        modified_ns=metadata.modified_ns,
-                        replace=operation.action == "update",
-                        byte_progress=sent if byte_progress is not None else None,
-                    )
+            with path.open("rb") as source:
+                session.upload_file(
+                    source,
+                    operation.path,
+                    size=metadata.size,
+                    modified_ns=metadata.modified_ns,
+                    replace=operation.action == "update",
+                    byte_progress=sent if byte_progress is not None else None,
+                )
         except TransportError as error:
             return TransferIssue(operation.path, str(error))
         except OSError as error:
@@ -272,11 +269,10 @@ def _push_files(
     for operation in (item for item in operations if item.action == "delete"):
         started += 1
         try:
-            if not dry_run:
-                transport.delete_path(
-                    operation.path,
-                    is_directory=operation.kind == "directory",
-                )
+            transport.delete_path(
+                operation.path,
+                is_directory=operation.kind == "directory",
+            )
         except PathOperationError as error:
             return fail(TransferIssue(operation.path, str(error)))
         completed.add(operation.path)
@@ -442,12 +438,9 @@ def execute_transfer(
     remote: TreeSnapshot,
     transport: RemoteTransport,
     progress: TransferProgress | None = None,
-    dry_run: bool = False,
     byte_progress: Callable[[int], None] | None = None,
     upload_sessions: Sequence[RemoteTransport] = (),
 ) -> TransferResult:
-    if dry_run and plan.direction != "push":
-        raise TransferError("dry run is supported only for push")
     _preflight(plan, local_root, local)
     operations = planned_transfer_operations(plan, remote)
     if plan.direction == "pull":
@@ -462,7 +455,6 @@ def execute_transfer(
         transport,
         progress,
         operations,
-        dry_run,
         byte_progress,
         upload_sessions,
     )

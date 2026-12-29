@@ -24,7 +24,7 @@ transfer, a later edit on either side makes that side newer; the check assumes
 the local and server clocks roughly agree. Locally
 excluded paths are not uploaded, pulled, or deleted unless `-x` /
 `--include-excluded` is given, which applies to everything in scope, so review
-`push -x --dry` first: a bare `push -x` would upload `.git/`, `.env`, and
+`diff -x` first: a bare `push -x` would upload `.git/`, `.env`, and
 anything else your rules keep out. Naming a path inside an excluded folder does
 not include it; push reports it as skipped and suggests `-x`. Remote-excluded
 paths are never traversed or changed. Push never deletes unless `-p` /
@@ -38,36 +38,20 @@ deletion targets when pruning. `-s` /
 creating them, or deleting them. A selected remote-only directory containing
 an unentered child folder is also retained.
 
-Preview the exact push scope and operation order without changing either side:
+Push identifies each local and remote directory as it scans it. A parent is
+fully classified before HLSync enters eligible children, and excluded
+directories are never entered. Preview changes before pushing with `hlsync diff`
+(see [Diff](diff.md)).
 
-```console
-hlsync push --dry
-hlsync push templates --dry
-hlsync push templates -s --dry
-```
-
-Both `diff` and `push --dry` inherit push's recursive default. Dry push
-honors `-s`, `-p`, remote exclusions, and explicit directory scope exactly as a
-real push would. Interrupted-upload recovery is projected and reported but not
-performed. After planning, dry push runs the live transfer executor and skips
-only its mutation calls, preserving preflight, operation order, feedback, and
-counts.
-
-Dry and live push identify each local and remote directory as they scan it. A
-parent is fully classified before HLSync enters eligible children, and excluded
-directories are never entered. Dry-run plans use diff's compact colored `+`,
-`~`, and `-` action markers under an explicit dry-push heading.
-
-Live transfers print the colored `+`, `~`, or `-` action and path after each
+Transfers print the colored `+`, `~`, or `-` action and path after each
 operation succeeds. A failure appears immediately; the final summary contains
-counts without repeating errors. Dry runs use the same feedback to
-show planned operations without performing them.
+counts without repeating errors.
 When no operation is needed, HLSync prints `Nothing to push` or `Nothing to
 pull` without announcing an empty transfer phase. An empty push also reports
 how many included files are up to date in the selected scope. Push summaries
 report the outcome without a retained-path reminder.
 
-After scanning, push shows the planned upload count and total size. Interactive
+After scanning, push shows the upload count and total size. Interactive
 terminals show remote reads as completed/discovered directories (such as 2/12)
 and the current path, without animation. The discovered total grows as eligible
 subdirectories are found. On servers without MLSD, the line also counts the
@@ -77,7 +61,6 @@ During uploads, interactive
 terminals display a progress bar with bytes sent and files installed. File
 counts advance only after timestamp verification and installation; failures
 remain visible immediately. Redirected output keeps ordinary per-file logs.
-Dry runs show planned totals without simulating byte progress.
 
 Push uploads up to four files at once, each over its own FTPS connection.
 Use `-j` / `--jobs` to choose from 1 to 10 connections; `-j 1` uploads one file
@@ -95,8 +78,7 @@ more connections than it has files to upload, and the final summary repeats
 the count, as in `Push complete: 612 changes over 4 connections.` Folder creation
 and deletions still run on one connection, and deletions start only after every
 upload succeeds. Each file is printed as soon as it is installed, so with
-several connections the order can differ between runs. Dry runs open no extra
-connections.
+several connections the order can differ between runs.
 
 Delete selected remote-only paths explicitly with:
 

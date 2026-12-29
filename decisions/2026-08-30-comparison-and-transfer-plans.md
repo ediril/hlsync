@@ -3,23 +3,19 @@
 Date: 2026-08-30
 Updated: 2026-12-01 — pruning no longer deletes excluded files; see the
 selection and traversal decision.
+Updated: 2026-12-29 — dropped `push --dry`; `diff` is the single read-only
+preview.
 
 ## Decision
 
-`hlsync diff` is a read-only exploratory comparison over its selected scope.
-Its default push perspective treats local existence as authoritative for
-creation and replacement: local-only paths are created remotely and changed
-files are replaced when the source is newer, while remote-only paths are
-retained. Deletion is opt-in:
-`-p` / `--prune` on push, and on diff to preview it, deletes selected
-remote-only paths, including remote copies of locally excluded files. `--pull` reverses replacement direction but never
-restores missing local paths or deletes remote paths.
-
-`hlsync push --dry` is the exact execution preview. It uses push traversal—so a
-bare invocation is recursive—along with the same selection, exclusions,
-pruning policy, artifact-recovery projection, comparison plan, and ordered
-operation derivation as a real push. It never executes recovery, upload,
-replacement, directory creation, timestamp modification, or deletion.
+`hlsync diff` is the read-only comparison and push/pull preview over its
+selected scope. Its default push perspective treats local existence as
+authoritative for creation and replacement: local-only paths are created
+remotely and changed files are replaced when the source is newer, while
+remote-only paths are retained. Deletion is opt-in: `-p` / `--prune` on push,
+and on diff to preview it, deletes selected remote-only paths that are not
+excluded. `--pull` reverses replacement direction but never restores missing
+local paths or deletes remote paths.
 
 Every transfer takes fresh snapshots and builds a new plan immediately before
 mutation; displayed output is never an executable cached plan. Excluded local
@@ -38,11 +34,10 @@ from the plan; exclusion and diagnostic markers never become transfer policy.
 
 ## Rationale
 
-Diff supports quick, shallow exploration, while dry push answers the distinct
-question “what will this exact push execute?” Sharing ordered operation
-derivation with execution prevents preview drift. Keeping dry artifact recovery
-projective preserves read-only behavior without comparing against a server
-state that real push would first repair.
+Once `diff` adopted push's recursive default and compact action-only view,
+keeping a separate `push --dry` command duplicated preview behavior without
+adding a distinct workflow. `diff` stays the one read-only preview (including
+`-a` for full-tree inspection and `--pull` for pull previews).
 
 Keeping observed presence separate from authority prevents display concerns
 from erasing facts needed to explain a planned deletion.
@@ -55,9 +50,8 @@ verification pages are commonly Git-ignored.
 
 ## Intentionally excluded
 
-- A pull dry-run mode; pull remains explicitly path-scoped and non-creative.
+- Dry-run flags on `push` or `pull`; `diff` is the read-only preview.
 - Executing a previously displayed or persisted plan.
-- Mutating interrupted-upload artifacts during a dry push.
 - Inferring renames from FTP metadata or file similarity.
 - Automatically restoring a remote-only path during pull.
 - Deleting any remote path outside the selected traversal scope.
