@@ -667,22 +667,22 @@ def test_cli_shallow_scope_and_recursive_defaults_over_ftps(
     assert "child.txt" not in output and "keep.txt" not in output
     assert visited == ["."]
     assert not (remote_root / "top.txt").exists()
-    invoke(["push", "-s"])
+    invoke(["push", "-s", "-y"])
     assert visited == ["."]
     assert (remote_root / "top.txt").read_text() == "local top"
     assert not (remote_root / "nested/child.txt").exists()
     assert (remote_root / "orphan/direct.txt").exists()
-    invoke(["push", "orphan", "-s"])
+    invoke(["push", "orphan", "-s", "-y"])
     assert (remote_root / "orphan/direct.txt").exists()
-    invoke(["push", "orphan", "-s", "-p"])
+    invoke(["push", "orphan", "-s", "-p", "-y"])
     assert visited == [".", "orphan"]
     assert not (remote_root / "orphan/direct.txt").exists()
     assert (remote_root / "orphan/deep/keep.txt").read_text() == "keep"
-    invoke(["push", "nested"])
+    invoke(["push", "nested", "-y"])
     assert (remote_root / "nested/child.txt").read_text() == "local child"
-    invoke(["push"])
+    invoke(["push", "-y"])
     assert (remote_root / "orphan/deep/keep.txt").exists()
-    invoke(["push", "-p"])
+    invoke(["push", "-p", "-y"])
     assert not (remote_root / "orphan").exists()
 
 
@@ -755,10 +755,11 @@ def test_cli_push_refuses_to_overwrite_a_newer_remote_file_without_force(
     errors = io.StringIO()
     assert run(["push"], store=store, stdout=io.StringIO(), stderr=errors) == 1
     assert "page.html" in errors.getvalue() and "--force" in errors.getvalue()
+    assert "[y/N]" not in errors.getvalue()
     # The conflict stops the whole push before any file is changed.
     assert (remote_root / "page.html").read_text() == "remote!"
     assert (remote_root / "app.js").read_text() == "remote!"
-    assert run(["push", "--force"], store=store, stdout=io.StringIO(),
+    assert run(["push", "--force", "-y"], store=store, stdout=io.StringIO(),
                stderr=io.StringIO()) == 0
     assert (remote_root / "page.html").read_text() == "local"
     assert (remote_root / "app.js").read_text() == "local"
@@ -809,7 +810,7 @@ def test_cli_include_excluded_transfers_excluded_paths_over_ftps(
     )
     assert (remote_root / "cache/sub/page.txt").read_text() == "remote!"
 
-    assert invoke("push", "-x", "cache") == 0
+    assert invoke("push", "-x", "-y", "cache") == 0
     assert (remote_root / "cache/sub/page.txt").read_text() == "local"
     assert (remote_root / "cache/protected.txt").read_text() == "remote!"
 
@@ -850,7 +851,9 @@ def test_push_of_a_subfolder_keeps_existing_remote_ancestors(
 
     def push(path):
         errors = io.StringIO()
-        status = run(["push", path], store=store, stdout=io.StringIO(), stderr=errors)
+        status = run(
+            ["push", "-y", path], store=store, stdout=io.StringIO(), stderr=errors
+        )
         assert status == 0, errors.getvalue()
 
     push("gallery/templates")
@@ -903,14 +906,14 @@ def test_push_creates_every_missing_folder_of_the_remote_root(
     assert not (remote_root / "site").exists()
 
     # A named folder creates the root and every folder above it.
-    status, _, progress = invoke("push", "assets/img")
+    status, _, progress = invoke("push", "-y", "assets/img")
     assert status == 0, progress
     assert notice in progress
     assert "Created remote root /site/releases/current.\n" in progress
     current = remote_root / "site" / "releases" / "current"
     assert (current / "assets" / "img" / "logo.svg").read_text() == "logo"
 
-    status, _, progress = invoke("push", "-j", "2")
+    status, _, progress = invoke("push", "-y", "-j", "2")
     assert status == 0, progress
     assert "Using 2 connections.\n" in progress
     assert (current / "index.html").read_text() == "index"
@@ -962,7 +965,9 @@ def test_push_uploads_over_parallel_sessions_and_reports_each_file(
 
     def push(*options):
         progress, summary = io.StringIO(), io.StringIO()
-        status = run(["push", *options], store=store, stdout=summary, stderr=progress)
+        status = run(
+            ["push", "-y", *options], store=store, stdout=summary, stderr=progress
+        )
         assert status == 0, progress.getvalue()
         return progress.getvalue(), summary.getvalue()
 

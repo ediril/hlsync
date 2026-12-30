@@ -76,7 +76,9 @@ def _entry_map(snapshot: TreeSnapshot) -> dict[str, TreeEntry]:
     return {entry.path: entry for entry in snapshot.entries}
 
 
-def _preflight(plan: ComparisonPlan, local_root: Path, local: TreeSnapshot) -> None:
+def preflight_transfer(
+    plan: ComparisonPlan, local_root: Path, local: TreeSnapshot
+) -> None:
     conflicts = [entry for entry in plan.entries if entry.action == "conflict"]
     if conflicts:
         message = "transfer has unresolved conflict(s): " + ", ".join(
@@ -441,7 +443,7 @@ def execute_transfer(
     byte_progress: Callable[[int], None] | None = None,
     upload_sessions: Sequence[RemoteTransport] = (),
 ) -> TransferResult:
-    _preflight(plan, local_root, local)
+    preflight_transfer(plan, local_root, local)
     operations = planned_transfer_operations(plan, remote)
     if plan.direction == "pull":
         completed = _pull_files(

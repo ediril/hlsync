@@ -119,7 +119,7 @@ def test_an_sftp_profile_creates_its_root_and_pushes_replaces_prunes_and_pulls(
         "create it.\n"
     )
 
-    status, _, progress = invoke("push", "-j", "2")
+    status, _, progress = invoke("push", "-y", "-j", "2")
     assert status == 0, progress
     assert "Connecting securely over SFTP...\n" in progress
     assert "Created remote root /home/deploy/sites/demo.\n" in progress
@@ -136,7 +136,7 @@ def test_an_sftp_profile_creates_its_root_and_pushes_replaces_prunes_and_pulls(
     (local / "index.html").write_text("index v2")
     os.utime(local / "index.html", (2_000_000_000, 2_000_000_000))
     (local / "assets" / "app.js").unlink()
-    status, _, progress = invoke("push", "-p")
+    status, _, progress = invoke("push", "-y", "-p")
     assert status == 0, progress
     assert (current / "index.html").read_text() == "index v2"
     assert sorted(path.name for path in current.rglob("*")) == ["assets", "index.html"]

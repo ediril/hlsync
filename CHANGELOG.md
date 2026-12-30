@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Preview planned changes and ask for `[y/N]` confirmation before `push`
+  mutates the remote server; pass `-y` / `--yes` to push without prompting.
 - Remove `push --dry` (and its dry-run transfer/artifact-preview path); use
   `hlsync diff` to preview changes.
 - License HLSync under MIT instead of PolyForm Strict 1.0.0; drop commercial licensing

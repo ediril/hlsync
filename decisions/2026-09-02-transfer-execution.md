@@ -3,12 +3,18 @@
 Date: 2026-09-02
 Updated: 2026-12-29 — removed dry-run mode from transfer execution (`diff` is
 the sole read-only preview).
+Updated: 2026-12-30 — `push` previews planned operations and confirms `[y/N]`
+before mutating unless `-y` / `--yes` is given.
 
 ## Decision
 
 Push and pull consume one deterministic ordered operation stream. The executor
 performs preflight and preserves create-before-upload and file-before-directory
-deletion ordering.
+deletion ordering. When `push` has work and `-y` / `--yes` is not supplied, it
+runs preflight first, prints the planned operations, upload total, and skipped
+summary, and requires `[y/N]` confirmation before creating a missing remote
+root, opening extra upload sessions, or executing mutations; nothing-to-push
+exits without prompting.
 
 Push uploads through a unique staging file beside the destination, verifies
 size and server-observed timestamp, and installs it by rename. Replacement

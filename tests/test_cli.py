@@ -1,4 +1,5 @@
 import io
+import os
 import re
 import shutil
 from pathlib import PurePosixPath
@@ -276,6 +277,7 @@ def test_profile_lifecycle_uses_production_credentials_and_version(
     assert "-p, --prune" in push_help
     assert "Remote-only paths are kept unless -p is given" in compact_push_help
     assert "--force" in push_help
+    assert "-y, --yes" in push_help
     assert "--dry" not in push_help
     assert "--keep-remote" not in push_help
     assert "With no PATH, push the current subtree recursively." in (
@@ -1384,23 +1386,23 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
         run(["pull"], store=store)
 
     monkeypatch.chdir(source)
-    recursive_push = invoke(["push"], store)
+    recursive_push = invoke(["push", "-y"], store)
     assert recursive_push[0] == 0
     assert artifact_recovery_callbacks[-1] is not None
     assert all(operation[0] != "delete" for operation in operations)
     assert ("upload", "src/nested/child.py", b"child", 5, False) in operations
     operations.clear()
-    pruned_push = invoke(["push", "-p"], store)
+    pruned_push = invoke(["push", "-p", "-y"], store)
     assert pruned_push[0] == 0
     # Pruning keeps the excluded remote copy and counts it as skipped.
     assert "debug.log" not in pruned_push[2]
     assert pruned_push[1].endswith("Skipped: 1 excluded\n")
     operations.clear()
-    explicit_recursive_push = invoke(["push", "."], store)
+    explicit_recursive_push = invoke(["push", ".", "-y"], store)
     assert explicit_recursive_push[0] == 0
     assert ("upload", "src/nested/child.py", b"child", 5, False) in operations
     operations.clear()
-    shallow_push = invoke(["push", "-s"], store)
+    shallow_push = invoke(["push", "-s", "-y"], store)
     assert shallow_push[0] == 0
     assert "Options: shallow (-s)." in shallow_push[2]
     assert all("nested" not in operation[1] for operation in operations)
@@ -1414,7 +1416,7 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
     assert "  deployed.html\n" in remote_listing[1]
     assert invoke(["lsr"], store)[1] == remote_listing[1]
 
-    push_result = invoke(["push", "src", "-s"], store)
+    push_result = invoke(["push", "src", "-s", "-y"], store)
     assert push_result[0] == 0
     assert push_result[2].startswith("Preparing push for profile 'prod'...\n")
     assert "Comparing local and remote files...\n" in push_result[2]
@@ -1434,7 +1436,7 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
     ]
     operations.clear()
     colored_push = invoke(
-        ["push", "src", "--shallow"],
+        ["push", "src", "--shallow", "-y"],
         store,
         terminal_progress=True,
     )
@@ -1452,7 +1454,7 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
     )
     operations.clear()
     serve_orphan_directory = True
-    deleted_directory = invoke(["push", "orphan-dir", "-p"], store)
+    deleted_directory = invoke(["push", "orphan-dir", "-p", "-y"], store)
     serve_orphan_directory = False
     assert deleted_directory[0] == 0
     assert operations == [
@@ -2023,7 +2025,7 @@ def test_push_stops_at_the_first_failure_and_counts_what_did_not_start(
             raise AssertionError("pruning was not requested")
 
     monkeypatch.setattr("hlsync.cli.ExplicitFTPSTransport", PartiallyWritableTransport)
-    result = invoke(["push", "-r"], store)
+    result = invoke(["push", "-r", "-y"], store)
 
     assert result[0] == 1
     assert uploads == []
@@ -2104,3 +2106,164 @@ def test_commands_handle_removed_working_directory(tmp_path, monkeypatch) -> Non
     missing_root = invoke(["prod", "list"], store)
     assert missing_root[0] == 1
     assert "local root is not an accessible directory" in missing_root[2]
+
+
+def test_push_previews_and_confirms_unless_yes_is_given(
+    tmp_path, monkeypatch
+) -> None:
+    store = ConfigurationStore(tmp_path / "configs.json")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "index.html").write_text("hello", encoding="utf-8")
+    (workspace / "conflict.html").write_text("old local", encoding="utf-8")
+    os.utime(workspace / "conflict.html", (1_600_000_000, 1_600_000_000))
+    monkeypatch.chdir(workspace)
+    assert (
+        invoke(
+            [
+                "create",
+                "prod",
+                "--host",
+                "ftp.example.com",
+                "--remote-root",
+                "/public_html",
+                "--local-root",
+                str(workspace),
+            ],
+            store,
+        )[0]
+        == 0
+    )
+
+    operations: list[tuple] = []
+    remote_entries: list[TreeEntry] = [
+        TreeEntry(
+            "old.html",
+            "file",
+            size=3,
+            modified_ns=1_600_000_000_000_000_000,
+            timestamp_precision_ns=1_000_000_000,
+        )
+    ]
+    missing_root = True
+
+    class RecordingTransport:
+        reads_file_metadata_separately = False
+        server_software = None
+        remote_root = "/public_html"
+
+        def __init__(self, profile):
+            del profile
+            self.missing_remote_root = missing_root
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+        def create_remote_root(self):
+            operations.append(("create_root", self.remote_root))
+            self.missing_remote_root = False
+
+        def snapshot(
+            self,
+            rules,
+            selector=None,
+            *,
+            starts=(PurePosixPath(),),
+            traverse_excluded=False,
+            artifact_recovery=None,
+            directory_progress=None,
+            directory_counts=None,
+            file_progress=None,
+        ):
+            del rules, starts, traverse_excluded, artifact_recovery, file_progress
+            if directory_progress is not None:
+                directory_progress(PurePosixPath())
+            if directory_counts is not None:
+                directory_counts(1, 1)
+            entries = tuple(
+                entry
+                for entry in remote_entries
+                if selector is None or selector.matches(entry.path)
+            )
+            return TreeSnapshot(entries)
+
+        def make_directory(self, path):
+            operations.append(("mkdir", path))
+
+        def upload_file(
+            self,
+            source,
+            path,
+            *,
+            size,
+            modified_ns,
+            replace,
+            byte_progress=None,
+        ):
+            del size, modified_ns, replace, byte_progress
+            operations.append(("upload", path, source.read()))
+
+        def delete_path(self, path, *, is_directory):
+            operations.append(("delete", path, is_directory))
+
+    monkeypatch.setattr("hlsync.cli.ExplicitFTPSTransport", RecordingTransport)
+
+    # Default Enter declines without creating the missing remote root or uploading.
+    cancelled = invoke(["push", "index.html"], store, stdin="\n")
+    assert cancelled[0] == 0
+    assert cancelled[1] == "Push cancelled.\n"
+    assert "Planned changes:\n  + index.html\n" in cancelled[2]
+    assert "Planned uploads: 1 file · 5 B.\n" in cancelled[2]
+    assert "Push 1 change to 'prod'? [y/N] " in cancelled[2]
+    assert operations == []
+
+    # EOF without -y fails safely and points to -y/--yes.
+    eof = invoke(["push", "index.html"], store, stdin="")
+    assert eof[0] == 1
+    assert "-y/--yes" in eof[2]
+    assert operations == []
+
+    # Answering 'y' creates the root and uploads on the same run.
+    confirmed = invoke(["push", "index.html"], store, stdin="y\n")
+    assert confirmed[0] == 0
+    assert "Push 1 change to 'prod'? [y/N] " in confirmed[2]
+    assert confirmed[1] == "Push complete: 1 change over 1 connection.\n"
+    assert operations == [
+        ("create_root", "/public_html"),
+        ("upload", "index.html", b"hello"),
+    ]
+    operations.clear()
+
+    # --yes skips the preview and prompt altogether.
+    missing_root = False
+    forced_yes = invoke(["push", "index.html", "--yes"], store, stdin="")
+    assert forced_yes[0] == 0
+    assert "Planned changes:" not in forced_yes[2]
+    assert "[y/N]" not in forced_yes[2]
+    assert operations == [("upload", "index.html", b"hello")]
+    operations.clear()
+
+    # Conflicts fail before prompting, even when another file would upload.
+    remote_entries.append(
+        TreeEntry(
+            "conflict.html",
+            "file",
+            size=9,
+            modified_ns=1_700_000_000_000_000_000,
+            timestamp_precision_ns=1_000_000_000,
+        )
+    )
+    conflict = invoke(["push"], store, stdin="y\n")
+    assert conflict[0] == 1
+    assert "conflict.html" in conflict[2]
+    assert "[y/N]" not in conflict[2]
+    assert operations == []
+
+    # Nothing to push never prompts, even on EOF stdin.
+    nothing = invoke(["push", "old.html"], store, stdin="")
+    assert nothing[0] == 0
+    assert nothing[1].startswith("  Nothing to push.\n")
+    assert "[y/N]" not in nothing[2]

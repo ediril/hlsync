@@ -75,6 +75,8 @@ from hlsync.transfer import (
     TransferOperation,
     TransferResult,
     execute_transfer,
+    planned_transfer_operations,
+    preflight_transfer,
 )
 from hlsync.transport import (
     ExplicitFTPSTransport,
@@ -782,7 +784,9 @@ def build_parser() -> argparse.ArgumentParser:
             "recursively. Directory PATHs are also recursive; use -s for "
             "immediate contents only. Remote-only paths are kept unless "
             "-p is given, and a remote file is replaced only when the local "
-            "copy is newer unless --force is given."
+            "copy is newer unless --force is given. Push previews the "
+            "planned changes and asks for confirmation unless -y/--yes is "
+            "given."
         ),
         "pull": (
             "Pull requires a PATH. A directory PATH is shallow unless -r; "
@@ -801,7 +805,7 @@ def build_parser() -> argparse.ArgumentParser:
                     if command == "pull"
                     else "hlsync [PROFILE] push [PATH ...] [-r | -s] [-x]"
                 )
-                + (" [-p] [--force] [-j N]" if command == "push" else "")
+                + (" [-p] [--force] [-j N] [-y]" if command == "push" else "")
             ),
         )
         _add_include_excluded_argument(transfer_parser)
@@ -833,6 +837,12 @@ def build_parser() -> argparse.ArgumentParser:
                     "upload N files at once over separate connections "
                     f"(1-{MAX_UPLOAD_JOBS}, default {DEFAULT_UPLOAD_JOBS})"
                 ),
+            )
+            transfer_parser.add_argument(
+                "-y",
+                "--yes",
+                action="store_true",
+                help="push without asking for confirmation",
             )
         else:
             transfer_parser.add_argument(
@@ -868,12 +878,13 @@ def _confirm(
     stdout: TextIO,
     *,
     default: bool,
+    eof_message: str = "confirmation requires yes or no",
 ) -> bool:
     while True:
         print(prompt, end="", file=stdout, flush=True)
         answer = stdin.readline()
         if answer == "":
-            raise ConfigurationError("confirmation requires yes or no")
+            raise ConfigurationError(eof_message)
         normalized = answer.strip().lower()
         if normalized in {"y", "yes"}:
             return True
@@ -3109,9 +3120,67 @@ class _UploadProgress:
             self.visible = False
 
 
+def _skipped_summary(
+    arguments: argparse.Namespace,
+    root: Path,
+    plan: ComparisonPlan,
+) -> tuple[str, ...]:
+    named_folders = frozenset(
+        start.path.as_posix()
+        for start in _traversal_roots(arguments, root)
+        if start.include_container
+    )
+    skipped = _skipped_paths(plan, named_folders)
+    if plan.direction == "pull":
+        # Pull already lists the remote-only paths it did not restore.
+        skipped.pop("remote-only", None)
+    return _hidden_summary(skipped, arguments, plan.direction)
+
+
+def _confirm_push(
+    name: str,
+    arguments: argparse.Namespace,
+    root: Path,
+    local: TreeSnapshot,
+    remote: TreeSnapshot,
+    plan: ComparisonPlan,
+    uploads: dict[str, int],
+    stdin: TextIO,
+    progress: TextIO,
+) -> bool:
+    preflight_transfer(plan, root, local)
+    operations = planned_transfer_operations(plan, remote)
+    print("Planned changes:", file=progress, flush=True)
+    for operation in operations:
+        _report_transfer_operation(operation, progress)
+    if uploads:
+        file_noun = "file" if len(uploads) == 1 else "files"
+        total = _byte_label(sum(uploads.values()))
+        print(
+            f"Planned uploads: {len(uploads)} {file_noun} · {total}.",
+            file=progress,
+            flush=True,
+        )
+    for line in _skipped_summary(arguments, root, plan):
+        print(line, file=progress, flush=True)
+    count = len(operations)
+    noun = "change" if count == 1 else "changes"
+    return _confirm(
+        f"Push {count} {noun} to '{name}'? [y/N] ",
+        stdin,
+        progress,
+        default=False,
+        eof_message=(
+            "confirmation requires yes or no; pass -y/--yes to push without "
+            "prompting"
+        ),
+    )
+
+
 def _transfer(
     arguments: argparse.Namespace,
     store: ConfigurationStore,
+    stdin: TextIO,
     progress: TextIO,
 ) -> tuple[str, bool]:
     _, name, profile = _resolve_profile(arguments, store)
@@ -3144,7 +3213,6 @@ def _transfer(
             for entry in local.entries
             if entry.path in upload_paths
         } if arguments.command == "push" else {}
-        feedback = _UploadProgress(progress, uploads)
         executable_actions = {
             "create-remote",
             "upload",
@@ -3153,6 +3221,16 @@ def _transfer(
             "delete-remote",
         }
         has_work = any(entry.action in executable_actions for entry in plan.entries)
+        if (
+            arguments.command == "push"
+            and has_work
+            and not getattr(arguments, "yes", False)
+            and not _confirm_push(
+                name, arguments, root, local, remote, plan, uploads, stdin, progress
+            )
+        ):
+            return "Push cancelled.", True
+        feedback = _UploadProgress(progress, uploads)
         if has_work and transport.missing_remote_root:
             transport.create_remote_root()
             print(
@@ -3194,16 +3272,7 @@ def _transfer(
         connections=len(upload_sessions) + 1 if uploads else 0,
     )
     if result.succeeded:
-        named_folders = frozenset(
-            start.path.as_posix()
-            for start in _traversal_roots(arguments, root)
-            if start.include_container
-        )
-        skipped = _skipped_paths(plan, named_folders)
-        if plan.direction == "pull":
-            # Pull already lists the remote-only paths it did not restore.
-            skipped.pop("remote-only", None)
-        summary = _hidden_summary(skipped, arguments, plan.direction)
+        summary = _skipped_summary(arguments, root, plan)
         message = "\n".join((message, *summary))
     return message, result.succeeded
 
@@ -3344,6 +3413,7 @@ def run(
             message, succeeded = _transfer(
                 arguments,
                 configuration_store,
+                stdin,
                 stderr,
             )
             if not succeeded:
