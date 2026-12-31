@@ -1873,6 +1873,48 @@ def _format_tree_listing(
     return "\n".join(lines)
 
 
+def _no_matches_error(
+    arguments: argparse.Namespace,
+    root: Path,
+    selector: FileSelection,
+) -> SelectionError:
+    base = f"file selector '{selector.pattern}' matched no paths"
+    if not getattr(arguments, "pattern_operands", None):
+        return SelectionError(base)
+    cwd = _effective_current_directory(arguments, root)
+    cwd_parts = tuple(part for part in cwd.parts if part not in {"/", "\\"})
+    suggestions: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for operand in normalize_pattern_operands(arguments):
+        if "*" in operand or operand == ".":
+            continue
+        parts = PurePosixPath(operand).parts
+        max_overlap = min(len(parts), len(cwd_parts))
+        for overlap in range(max_overlap, 0, -1):
+            if parts[:overlap] != cwd_parts[-overlap:]:
+                continue
+            remainder = parts[overlap:]
+            candidate_path = cwd.joinpath(*remainder) if remainder else cwd
+            if candidate_path.exists():
+                suggestion = (
+                    PurePosixPath(*remainder).as_posix() if remainder else "."
+                )
+                if suggestion not in seen:
+                    seen.add(suggestion)
+                    repeated = PurePosixPath(*parts[:overlap]).as_posix()
+                    suggestions.append((suggestion, repeated))
+                break
+    if len(suggestions) == 1:
+        suggestion, repeated = suggestions[0]
+        return SelectionError(
+            f"{base}; already inside '{repeated}' — did you mean '{suggestion}'?"
+        )
+    if suggestions:
+        quoted = ", ".join(f"'{suggestion}'" for suggestion, _ in suggestions)
+        return SelectionError(f"{base}; did you mean {quoted}?")
+    return SelectionError(base)
+
+
 def _list_local(
     arguments: argparse.Namespace,
     store: ConfigurationStore,
@@ -1888,7 +1930,7 @@ def _list_local(
         traverse_excluded=True,
     )
     if not raw_snapshot.entries:
-        raise SelectionError(f"file selector '{selector.pattern}' matched no paths")
+        raise _no_matches_error(arguments, root, selector)
     snapshot = TreeSnapshot(
         tuple(
             entry
@@ -1942,7 +1984,7 @@ def _list_remote(
                 file_progress=reading.file_read,
             )
     if not raw_snapshot.entries:
-        raise SelectionError(f"file selector '{selector.pattern}' matched no paths")
+        raise _no_matches_error(arguments, root, selector)
     snapshot = TreeSnapshot(
         tuple(
             entry
@@ -2658,14 +2700,17 @@ def _build_plan(
         if direction == "push" and prune_remote
         else selector
     )
-    plan = build_comparison(
-        local,
-        remote,
-        direction=direction,
-        prune_remote=prune_remote,
-        force=getattr(arguments, "force", False),
-        selector=comparison_selection if arguments.pattern_operands else None,
-    )
+    try:
+        plan = build_comparison(
+            local,
+            remote,
+            direction=direction,
+            prune_remote=prune_remote,
+            force=getattr(arguments, "force", False),
+            selector=comparison_selection if arguments.pattern_operands else None,
+        )
+    except SelectionError as error:
+        raise _no_matches_error(arguments, root, comparison_selection) from error
     untraversed_directories = frozenset(
         entry.path
         for entry in plan.entries
@@ -3001,7 +3046,7 @@ def _diff(
         assert resume is not None
         raise SelectionError(f"resume directory '{resume}' is not reachable")
     if arguments.pattern_operands and selected_count == 0:
-        raise SelectionError(f"file selector '{selector.pattern}' matched no paths")
+        raise _no_matches_error(arguments, root, selector)
     if displayed_count == 0:
         print(f"  nothing to {direction}", file=output, flush=True)
     for line in _hidden_summary(hidden, arguments, direction):

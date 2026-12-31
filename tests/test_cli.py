@@ -2405,3 +2405,94 @@ def test_push_prompt_accepts_single_keypress_on_a_tty(tmp_path, monkeypatch) -> 
     assert ctrl_d[0] == 1
     assert "-y/--yes" in ctrl_d[2]
     assert uploads == []
+
+
+def test_no_matches_suggests_stripping_repeated_working_directory_prefix(
+    tmp_path, monkeypatch
+) -> None:
+    store = ConfigurationStore(tmp_path / "configs.json")
+    public_html = tmp_path / "site" / "_public_html_"
+    notes = public_html / "notes"
+    notes.mkdir(parents=True)
+    (notes / "sitemap.php").write_text("<?php\n", encoding="utf-8")
+    monkeypatch.chdir(public_html)
+    assert (
+        invoke(
+            [
+                "create",
+                "prod",
+                "--host",
+                "ftp.example.com",
+                "--remote-root",
+                "/site",
+                "--local-root",
+                str(public_html),
+            ],
+            store,
+        )[0]
+        == 0
+    )
+
+    class EmptyTransport:
+        reads_file_metadata_separately = False
+        server_software = None
+        missing_remote_root = False
+        remote_root = "/site"
+
+        def __init__(self, profile):
+            del profile
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+        def snapshot(self, rules, selector=None, **kwargs):
+            del rules, selector, kwargs
+            return TreeSnapshot()
+
+        def list_directory(self, directory, rules, **kwargs):
+            del directory, rules, kwargs
+            return TreeSnapshot()
+
+    monkeypatch.setattr("hlsync.cli.ExplicitFTPSTransport", EmptyTransport)
+
+    # Repeating the current root folder name suggests the stripped path.
+    for command in (["push"], ["diff"], ["list"]):
+        status, _, error = invoke(
+            [*command, "_public_html_/notes/sitemap.php"], store
+        )
+        assert status == 1
+        assert (
+            "already inside '_public_html_' — did you mean 'notes/sitemap.php'?"
+            in error
+        )
+
+    # Repeating the current folder name alone suggests '.'.
+    status, _, error = invoke(["list", "_public_html_"], store)
+    assert status == 1
+    assert "already inside '_public_html_' — did you mean '.'?" in error
+
+    # Multi-segment ancestor overlap works from a subdirectory too.
+    monkeypatch.chdir(notes)
+    status, _, error = invoke(["list", "_public_html_/notes/sitemap.php"], store)
+    assert status == 1
+    assert (
+        "already inside '_public_html_/notes' — did you mean 'sitemap.php'?" in error
+    )
+
+    # Works with a leading profile prefix from outside the local root.
+    monkeypatch.chdir(tmp_path)
+    status, _, error = invoke(
+        ["prod", "list", "_public_html_/notes/sitemap.php"], store
+    )
+    assert status == 1
+    assert (
+        "already inside '_public_html_' — did you mean 'notes/sitemap.php'?" in error
+    )
+
+    # Genuinely missing paths get no suggestion.
+    status, _, error = invoke(["prod", "list", "missing.php"], store)
+    assert status == 1
+    assert "did you mean" not in error
