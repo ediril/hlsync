@@ -136,8 +136,8 @@ def test_cd_without_the_shell_function_explains_setup(tmp_path, monkeypatch):
     errors = io.StringIO()
     assert run(["cd", "prod"], stdout=io.StringIO(), stderr=errors) == 1
     assert errors.getvalue() == (
-        "hlsync: error: cd needs the shell function; run 'hlsync setup', "
-        "then open a new terminal\n"
+        "hlsync: error: cd needs the shell function\n"
+        "  Run 'hlsync setup', then open a new terminal.\n"
     )
 
 

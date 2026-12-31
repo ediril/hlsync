@@ -1504,8 +1504,8 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
     outside_status, _, outside_error = invoke(["list"], store)
     assert outside_status == 1
     assert outside_error == (
-        "hlsync: error: current directory is not inside a mapped profile; "
-        "prefix the command with a profile (hlsync PROFILE COMMAND)\n"
+        "hlsync: error: current directory is not inside a mapped profile\n"
+        "  Prefix the command with a profile: hlsync PROFILE COMMAND\n"
     )
     prefixed_list = invoke(["prod", "list"], store)
     assert prefixed_list[0] == 0
@@ -1907,8 +1907,9 @@ def test_update_confirms_root_changes_and_rejects_overlapping_local_roots(
     assert remapped_profile.rules == (SyncRule(1, "exclude", "**/*.log"),)
     assert store.load().profiles["staging"].local_root == str(staging_root)
     assert invoke(["update", "prod"], store)[2] == (
-        "hlsync: error: update needs a setting to change, such as --protocol "
-        "sftp or --local-root .; see 'hlsync help update'\n"
+        "hlsync: error: update needs a setting to change "
+        "(such as --protocol sftp or --local-root .)\n"
+        "  See 'hlsync help update'.\n"
     )
 
 

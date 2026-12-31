@@ -183,6 +183,10 @@ def test_sftp_logs_in_with_keys_checks_host_keys_and_classifies_failures(
     (home / ".ssh" / "known_hosts").write_text("")
     with pytest.raises(
         TransportError,
-        match=rf"is not in ~/.ssh/known_hosts; run 'ssh -p {port} deploy@127.0.0.1'",
+        match=(
+            r"is not in ~/.ssh/known_hosts\n"
+            r"  Run once to verify and save the host key:\n"
+            rf"    ssh -p {port} deploy@127\.0\.0\.1"
+        ),
     ):
         SFTPTransport(profile).connect()

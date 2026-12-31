@@ -98,8 +98,9 @@ class SFTPTransport(RemoteTransport):
                 f"ssh -p {port} {username}@{host}"
             )
             raise TransportError(
-                f"{known_name} is not in ~/.ssh/known_hosts; run '{command}' once "
-                "to verify and save the server's host key"
+                f"{known_name} is not in ~/.ssh/known_hosts\n"
+                "  Run once to verify and save the host key:\n"
+                f"    {command}"
             )
         try:
             _connect_ssh(
@@ -122,16 +123,16 @@ class SFTPTransport(RemoteTransport):
         except paramiko.BadHostKeyException as error:
             ssh.close()
             raise TransportError(
-                f"the host key of {known_name} does not match ~/.ssh/known_hosts; "
-                "update that entry only if the server's key changed on purpose"
+                f"host key for {known_name} does not match ~/.ssh/known_hosts\n"
+                "  Update that entry only if the server's key changed on purpose."
             ) from error
         except (paramiko.AuthenticationException, _NoCredentials) as error:
             ssh.close()
             raise TransportError(
                 f"SSH login failed for {username}@{host}: "
-                f"{str(error).rstrip('.')}. HLSync offers "
-                "keys from ssh-agent and ~/.ssh, and the password in "
-                f"{configuration.password_env} when it is set."
+                f"{str(error).rstrip('.')}\n"
+                "  HLSync offers keys from ssh-agent and ~/.ssh, plus "
+                f"{configuration.password_env} when set."
             ) from error
         except (OSError, EOFError, paramiko.SSHException, TransportError) as error:
             ssh.close()

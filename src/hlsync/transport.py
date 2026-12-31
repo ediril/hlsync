@@ -474,10 +474,10 @@ class RemoteTransport(ABC):
         restorations: list[tuple[str, str]] = []
         for destination, backups in sorted(backups_by_destination.items()):
             if destination not in entries and len(backups) > 1:
-                names = ", ".join(backup.path for backup in backups)
+                names = "\n".join(f"  {backup.path}" for backup in backups)
                 raise TransportError(
-                    f"multiple HLSync backups require manual recovery for "
-                    f"'{destination}': {names}"
+                    "multiple HLSync backups require manual recovery for "
+                    f"'{destination}':\n{names}"
                 )
             if destination in entries:
                 for backup in backups:
@@ -549,8 +549,8 @@ class RemoteTransport(ABC):
                 uploaded_size = self._size(temporary)
             if uploaded_size != size:
                 raise TransportError(
-                    f"remote upload size mismatch for '{path}': "
-                    f"expected {size}, got {uploaded_size}"
+                    f"remote upload size mismatch for '{path}'\n"
+                    f"  expected {size}, got {uploaded_size}"
                 )
             with self._failure(
                 f"{self._stage('set_time')} for '{path}'", hint=self._timestamp_hint
@@ -566,9 +566,9 @@ class RemoteTransport(ABC):
                 != seconds * 1_000_000_000 // precision_ns
             ):
                 raise TransportError(
-                    f"remote modification time verification failed for "
-                    f"'{path}': expected {_format_utc(seconds)}, got "
-                    f"{_format_utc(remote_modified_ns // 1_000_000_000)}"
+                    f"remote modification time verification failed for '{path}'\n"
+                    f"  expected {_format_utc(seconds)}, "
+                    f"got {_format_utc(remote_modified_ns // 1_000_000_000)}"
                 )
             current_source = os.fstat(local_path.fileno())
             if (

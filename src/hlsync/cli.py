@@ -1036,7 +1036,7 @@ def _create_profile(
     else:
         current_root = canonical_local_root(
             _require_current_directory(
-                "pass --local-root PATH or change to an existing directory"
+                "Pass --local-root PATH or change to an existing directory."
             )
         )
         prompt = (
@@ -1116,7 +1116,7 @@ def _require_current_directory(guidance: str | None = None) -> Path:
             else f"current directory is not accessible: {error}"
         )
         if guidance is not None:
-            raise ConfigurationError(f"{reason}; {guidance}") from error
+            raise ConfigurationError(f"{reason}\n  {guidance}") from error
         raise ConfigurationError(reason) from error
 
 
@@ -1140,14 +1140,14 @@ def _resolve_profile(
     supplied_name = prefix_name or positional_name
     if supplied_name is None:
         current = _require_current_directory(
-            "change to an existing directory or prefix the command with a "
-            "profile (hlsync PROFILE COMMAND)"
+            "Change to an existing directory or prefix the command with a "
+            "profile (hlsync PROFILE COMMAND)."
         )
         active = configuration.profile_for_path(current)
         if active is None:
             raise ConfigurationError(
-                "current directory is not inside a mapped profile; prefix the "
-                "command with a profile (hlsync PROFILE COMMAND)"
+                "current directory is not inside a mapped profile\n"
+                "  Prefix the command with a profile: hlsync PROFILE COMMAND"
             )
         name, profile = active
         return configuration, name, profile
@@ -1245,8 +1245,9 @@ def _update_profile(
     configuration, name, profile = _resolve_profile(arguments, store)
     if all(getattr(arguments, option) is None for option in _UPDATE_OPTIONS):
         raise ConfigurationError(
-            "update needs a setting to change, such as --protocol sftp or "
-            "--local-root .; see 'hlsync help update'"
+            "update needs a setting to change "
+            "(such as --protocol sftp or --local-root .)\n"
+            "  See 'hlsync help update'."
         )
     old = PROTOCOLS[profile.type]
     new = PROTOCOLS[arguments.protocol or profile.type]
@@ -3338,8 +3339,8 @@ def _confirm_push(
         progress,
         default=False,
         eof_message=(
-            "confirmation requires yes or no; pass -y/--yes to push without "
-            "prompting"
+            "confirmation requires yes or no\n"
+            "  Pass -y/--yes to push without prompting."
         ),
         single_key=True,
     )
@@ -3559,8 +3560,8 @@ def run(
             message = _show_root(arguments, configuration_store)
         elif arguments.command == "cd":
             raise ConfigurationError(
-                "cd needs the shell function; run 'hlsync setup', then open "
-                "a new terminal"
+                "cd needs the shell function\n"
+                "  Run 'hlsync setup', then open a new terminal."
             )
         elif arguments.command == "setup":
             message = _setup_shell()

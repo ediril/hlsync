@@ -288,7 +288,9 @@ class ProfileConfiguration:
             relative = local_path.relative_to(Path(self.local_root))
         except ValueError as error:
             raise ConfigurationError(
-                f"local path '{local_path}' is outside profile root '{self.local_root}'"
+                "local path is outside profile root:\n"
+                f"  path: {local_path}\n"
+                f"  root: {self.local_root}"
             ) from error
         if not relative.parts:
             return self.remote_root
@@ -365,8 +367,10 @@ class ApplicationConfiguration:
             for other_name, other_root in mapped[:index]:
                 if _paths_overlap(root, other_root):
                     raise ConfigurationError(
-                        f"profile '{name}' local root '{root}' overlaps profile "
-                        f"'{other_name}' root '{other_root}'"
+                        f"local root for profile '{name}' overlaps profile "
+                        f"'{other_name}':\n"
+                        f"  {name}: {root}\n"
+                        f"  {other_name}: {other_root}"
                     )
 
     def set_profile(self, profile_name: str, profile: ProfileConfiguration) -> None:
@@ -379,8 +383,10 @@ class ApplicationConfiguration:
                 other_root = Path(other.local_root)
                 if _paths_overlap(root, other_root):
                     raise ConfigurationError(
-                        f"local root '{root}' for profile '{profile_name}' "
-                        f"overlaps profile '{other_name}' root '{other_root}'"
+                        f"local root for profile '{profile_name}' overlaps "
+                        f"profile '{other_name}':\n"
+                        f"  {profile_name}: {root}\n"
+                        f"  {other_name}: {other_root}"
                     )
         self.profiles[profile_name] = profile
 
@@ -446,8 +452,8 @@ class ApplicationConfiguration:
         if value.get("version") != CONFIG_VERSION:
             raise ConfigurationError(
                 f"config version mismatch (found {value.get('version')!r}, "
-                f"expected {CONFIG_VERSION}); configuration schema changed—"
-                "recreate config"
+                f"expected {CONFIG_VERSION})\n"
+                "  Configuration schema changed — recreate config."
             )
         if set(value) != {"version", "profiles"}:
             raise ConfigurationError("configuration has unknown or missing fields")

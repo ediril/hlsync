@@ -64,8 +64,8 @@ def test_store_rejects_old_configuration_schemas(tmp_path) -> None:
     path.write_text('{"version": 8, "profiles": {}}')
 
     message = (
-        r"config version mismatch \(found 8, expected 9\); configuration "
-        r"schema changed—recreate config"
+        r"config version mismatch \(found 8, expected 9\)\n"
+        r"  Configuration schema changed — recreate config\."
     )
     with pytest.raises(ConfigurationError, match=message):
         ConfigurationStore(path).load()

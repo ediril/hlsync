@@ -81,15 +81,16 @@ def preflight_transfer(
 ) -> None:
     conflicts = [entry for entry in plan.entries if entry.action == "conflict"]
     if conflicts:
-        message = "transfer has unresolved conflict(s): " + ", ".join(
-            entry.path for entry in conflicts
-        )
+        lines = [
+            "transfer stopped due to conflicts:",
+            *(f"  ? {entry.path}" for entry in conflicts),
+        ]
         if any(entry.state == "destination-newer" for entry in conflicts):
-            message += (
-                "; destination files not older than their source are kept"
-                " unless --force is given"
+            lines.append(
+                "  Destination files not older than their source are kept "
+                "unless --force is given."
             )
-        raise TransferError(message)
+        raise TransferError("\n".join(lines))
     local_entries = _entry_map(local)
     for entry in plan.entries:
         if entry.action not in {"upload", "replace-remote", "replace-local"}:
@@ -377,8 +378,8 @@ def _replace_local_file(
         actual_size = temporary.stat().st_size
         if actual_size != remote_entry.size:
             raise TransferError(
-                f"download size mismatch for '{comparison.path}': expected "
-                f"{remote_entry.size}, got {actual_size}"
+                f"download size mismatch for '{comparison.path}'\n"
+                f"  expected {remote_entry.size}, got {actual_size}"
             )
         os.chmod(temporary, mode)
         if remote_entry.modified_ns is None:
