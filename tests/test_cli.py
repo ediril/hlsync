@@ -2267,3 +2267,141 @@ def test_push_previews_and_confirms_unless_yes_is_given(
     assert nothing[0] == 0
     assert nothing[1].startswith("  Nothing to push.\n")
     assert "[y/N]" not in nothing[2]
+
+
+def test_push_prompt_accepts_single_keypress_on_a_tty(tmp_path, monkeypatch) -> None:
+    pty = pytest.importorskip("pty")
+    termios = pytest.importorskip("termios")
+
+    store = ConfigurationStore(tmp_path / "configs.json")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    (workspace / "index.html").write_text("hello", encoding="utf-8")
+    monkeypatch.chdir(workspace)
+    assert (
+        invoke(
+            [
+                "create",
+                "prod",
+                "--host",
+                "ftp.example.com",
+                "--remote-root",
+                "/public_html",
+                "--local-root",
+                str(workspace),
+            ],
+            store,
+        )[0]
+        == 0
+    )
+
+    uploads: list[str] = []
+
+    class StubTransport:
+        reads_file_metadata_separately = False
+        server_software = None
+        missing_remote_root = False
+        remote_root = "/public_html"
+
+        def __init__(self, profile):
+            del profile
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+        def snapshot(
+            self,
+            rules,
+            selector=None,
+            *,
+            starts=(PurePosixPath(),),
+            traverse_excluded=False,
+            artifact_recovery=None,
+            directory_progress=None,
+            directory_counts=None,
+            file_progress=None,
+        ):
+            del rules, selector, starts, traverse_excluded, artifact_recovery
+            del file_progress
+            if directory_progress is not None:
+                directory_progress(PurePosixPath())
+            if directory_counts is not None:
+                directory_counts(1, 1)
+            return TreeSnapshot()
+
+        def upload_file(
+            self,
+            source,
+            path,
+            *,
+            size,
+            modified_ns,
+            replace,
+            byte_progress=None,
+        ):
+            del source, size, modified_ns, replace, byte_progress
+            uploads.append(path)
+
+    monkeypatch.setattr("hlsync.cli.ExplicitFTPSTransport", StubTransport)
+
+    def push_with_keys(raw_keys: bytes) -> tuple[int, str, str]:
+        master, slave = pty.openpty()
+        sent = False
+
+        class KeypressOnPrompt(io.StringIO):
+            def write(self, text: str) -> int:
+                nonlocal sent
+                written = super().write(text)
+                if not sent and "[y/N] " in text:
+                    sent = True
+                    os.write(master, raw_keys)
+                return written
+
+        try:
+            before = termios.tcgetattr(slave)
+            with os.fdopen(slave, "r", encoding="utf-8") as tty_in:
+                stdout = io.StringIO()
+                stderr = KeypressOnPrompt()
+                status = run(
+                    ["push", "index.html"],
+                    store=store,
+                    stdin=tty_in,
+                    stdout=stdout,
+                    stderr=stderr,
+                )
+                after = termios.tcgetattr(tty_in.fileno())
+                mask = termios.ECHO | termios.ICANON | termios.ISIG
+                assert (after[3] & mask) == (before[3] & mask)
+                return status, stdout.getvalue(), stderr.getvalue()
+        finally:
+            os.close(master)
+
+    # Single 'n' without Enter cancels immediately.
+    declined = push_with_keys(b"n")
+    assert declined[0] == 0
+    assert declined[1] == "Push cancelled.\n"
+    assert "Push 1 change to 'prod'? [y/N] n\n" in declined[2]
+    assert uploads == []
+
+    # Stray arrow escape sequence and unknown key are ignored; single 'y' pushes.
+    accepted = push_with_keys(b"\x1b[Axy")
+    assert accepted[0] == 0
+    assert accepted[1] == "Push complete: 1 change over 1 connection.\n"
+    assert "Push 1 change to 'prod'? [y/N] y\n" in accepted[2]
+    assert uploads == ["index.html"]
+    uploads.clear()
+
+    # Enter accepts default No without uploading.
+    enter = push_with_keys(b"\r")
+    assert enter[0] == 0
+    assert enter[1] == "Push cancelled.\n"
+    assert uploads == []
+
+    # Ctrl-D fails cleanly and points to -y/--yes.
+    ctrl_d = push_with_keys(b"\x04")
+    assert ctrl_d[0] == 1
+    assert "-y/--yes" in ctrl_d[2]
+    assert uploads == []

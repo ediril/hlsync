@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import select
 import shlex
 import shutil
 import sys
@@ -872,6 +873,112 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _terminal_fd(stdin: TextIO) -> int | None:
+    is_terminal = getattr(stdin, "isatty", None)
+    if not callable(is_terminal) or not is_terminal():
+        return None
+    fileno = getattr(stdin, "fileno", None)
+    if not callable(fileno):
+        return None
+    try:
+        return fileno()
+    except (OSError, ValueError):
+        return None
+
+
+def _confirm_single_key(
+    prompt: str,
+    stdin: TextIO,
+    stdout: TextIO,
+    *,
+    default: bool,
+    eof_message: str,
+) -> bool | None:
+    """Read a single y/n/Enter keypress on an interactive terminal.
+
+    Returns None when stdin is not a controllable terminal so the caller can
+    fall back to line-based input.
+    """
+    if sys.platform == "win32":
+        if stdin is not sys.stdin or _terminal_fd(stdin) is None:
+            return None
+        try:
+            import msvcrt
+        except ImportError:
+            return None
+        print(prompt, end="", file=stdout, flush=True)
+        while True:
+            key = msvcrt.getwch()
+            if key in {"\x00", "\xe0"}:
+                msvcrt.getwch()
+                continue
+            if key == "\x03":
+                print(file=stdout, flush=True)
+                raise KeyboardInterrupt
+            if key in {"\x04", "\x1a"}:
+                print(file=stdout, flush=True)
+                raise ConfigurationError(eof_message)
+            lowered = key.lower()
+            if lowered == "y":
+                print("y", file=stdout, flush=True)
+                return True
+            if lowered == "n":
+                print("n", file=stdout, flush=True)
+                return False
+            if key in {"\r", "\n"}:
+                print(file=stdout, flush=True)
+                return default
+
+    fd = _terminal_fd(stdin)
+    if fd is None:
+        return None
+    try:
+        import termios
+        import tty
+    except ImportError:
+        return None
+    try:
+        previous = termios.tcgetattr(fd)
+    except (OSError, termios.error):
+        return None
+
+    try:
+        tty.setcbreak(fd)
+        print(prompt, end="", file=stdout, flush=True)
+        while True:
+            chunk = os.read(fd, 1)
+            if chunk in {b"", b"\x04"}:
+                print(file=stdout, flush=True)
+                raise ConfigurationError(eof_message)
+            if chunk == b"\x1b":
+                # Consume an ANSI CSI/SS3/Alt escape sequence without eating
+                # a subsequent keypress.
+                if select.select([fd], [], [], 0.02)[0]:
+                    second = os.read(fd, 1)
+                    if second == b"[":
+                        while select.select([fd], [], [], 0.02)[0]:
+                            byte = os.read(fd, 1)
+                            if not byte or 0x40 <= byte[0] <= 0x7E:
+                                break
+                    elif second == b"O" and select.select([fd], [], [], 0.02)[0]:
+                        os.read(fd, 1)
+                continue
+            if chunk in {b"y", b"Y"}:
+                print("y", file=stdout, flush=True)
+                return True
+            if chunk in {b"n", b"N"}:
+                print("n", file=stdout, flush=True)
+                return False
+            if chunk in {b"\r", b"\n"}:
+                print(file=stdout, flush=True)
+                return default
+    except KeyboardInterrupt:
+        print(file=stdout, flush=True)
+        raise
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, previous)
+
+
 def _confirm(
     prompt: str,
     stdin: TextIO,
@@ -879,7 +986,14 @@ def _confirm(
     *,
     default: bool,
     eof_message: str = "confirmation requires yes or no",
+    single_key: bool = False,
 ) -> bool:
+    if single_key:
+        decision = _confirm_single_key(
+            prompt, stdin, stdout, default=default, eof_message=eof_message
+        )
+        if decision is not None:
+            return decision
     while True:
         print(prompt, end="", file=stdout, flush=True)
         answer = stdin.readline()
@@ -3174,6 +3288,7 @@ def _confirm_push(
             "confirmation requires yes or no; pass -y/--yes to push without "
             "prompting"
         ),
+        single_key=True,
     )
 
 

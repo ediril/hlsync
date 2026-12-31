@@ -42,7 +42,8 @@ Push identifies each local and remote directory as it scans it. A parent is
 fully classified before HLSync enters eligible children, and excluded
 directories are never entered. When changes are found, push lists the planned
 operations, upload total, and any skipped counts, then asks for confirmation
-(`[y/N]`) before creating missing folders, uploading, or deleting. Pass `-y` /
+(`[y/N]`, a single `y`, `n`, or Enter keypress on a terminal) before creating
+missing folders, uploading, or deleting. Pass `-y` /
 `--yes` to skip the prompt (for example in scripts). When nothing needs to be
 pushed, or when conflicts stop the push, it does not prompt. For a read-only
 comparison without pushing, use `hlsync diff` (see [Diff](diff.md)).
