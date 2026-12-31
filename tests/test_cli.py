@@ -2464,22 +2464,29 @@ def test_no_matches_suggests_stripping_repeated_working_directory_prefix(
             [*command, "_public_html_/notes/sitemap.php"], store
         )
         assert status == 1
-        assert (
-            "already inside '_public_html_' — did you mean 'notes/sitemap.php'?"
-            in error
+        assert error.endswith(
+            "hlsync: error: no matching paths: _public_html_/notes/sitemap.php\n"
+            "  Already inside '_public_html_' — did you mean:\n"
+            "    notes/sitemap.php\n"
         )
 
     # Repeating the current folder name alone suggests '.'.
     status, _, error = invoke(["list", "_public_html_"], store)
     assert status == 1
-    assert "already inside '_public_html_' — did you mean '.'?" in error
+    assert error == (
+        "hlsync: error: no matching paths: _public_html_\n"
+        "  Already inside '_public_html_' — did you mean:\n"
+        "    .\n"
+    )
 
     # Multi-segment ancestor overlap works from a subdirectory too.
     monkeypatch.chdir(notes)
     status, _, error = invoke(["list", "_public_html_/notes/sitemap.php"], store)
     assert status == 1
-    assert (
-        "already inside '_public_html_/notes' — did you mean 'sitemap.php'?" in error
+    assert error == (
+        "hlsync: error: no matching paths: _public_html_/notes/sitemap.php\n"
+        "  Already inside '_public_html_/notes' — did you mean:\n"
+        "    sitemap.php\n"
     )
 
     # Works with a leading profile prefix from outside the local root.
@@ -2488,11 +2495,13 @@ def test_no_matches_suggests_stripping_repeated_working_directory_prefix(
         ["prod", "list", "_public_html_/notes/sitemap.php"], store
     )
     assert status == 1
-    assert (
-        "already inside '_public_html_' — did you mean 'notes/sitemap.php'?" in error
+    assert error == (
+        "hlsync: error: no matching paths: _public_html_/notes/sitemap.php\n"
+        "  Already inside '_public_html_' — did you mean:\n"
+        "    notes/sitemap.php\n"
     )
 
-    # Genuinely missing paths get no suggestion.
+    # Genuinely missing paths get no suggestion and no internal /** expansion.
     status, _, error = invoke(["prod", "list", "missing.php"], store)
     assert status == 1
-    assert "did you mean" not in error
+    assert error == "hlsync: error: no matching paths: missing.php\n"

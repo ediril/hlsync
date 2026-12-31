@@ -1878,14 +1878,20 @@ def _no_matches_error(
     root: Path,
     selector: FileSelection,
 ) -> SelectionError:
-    base = f"file selector '{selector.pattern}' matched no paths"
-    if not getattr(arguments, "pattern_operands", None):
+    operands = (
+        normalize_pattern_operands(arguments)
+        if getattr(arguments, "pattern_operands", None)
+        else ()
+    )
+    shown = ", ".join(operands) if operands else selector.pattern
+    base = f"no matching paths: {shown}"
+    if not operands:
         return SelectionError(base)
     cwd = _effective_current_directory(arguments, root)
     cwd_parts = tuple(part for part in cwd.parts if part not in {"/", "\\"})
     suggestions: list[tuple[str, str]] = []
     seen: set[str] = set()
-    for operand in normalize_pattern_operands(arguments):
+    for operand in operands:
         if "*" in operand or operand == ".":
             continue
         parts = PurePosixPath(operand).parts
@@ -1907,11 +1913,13 @@ def _no_matches_error(
     if len(suggestions) == 1:
         suggestion, repeated = suggestions[0]
         return SelectionError(
-            f"{base}; already inside '{repeated}' — did you mean '{suggestion}'?"
+            f"{base}\n"
+            f"  Already inside '{repeated}' — did you mean:\n"
+            f"    {suggestion}"
         )
     if suggestions:
-        quoted = ", ".join(f"'{suggestion}'" for suggestion, _ in suggestions)
-        return SelectionError(f"{base}; did you mean {quoted}?")
+        lines = "\n".join(f"    {suggestion}" for suggestion, _ in suggestions)
+        return SelectionError(f"{base}\n  Did you mean:\n{lines}")
     return SelectionError(base)
 
 
