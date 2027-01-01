@@ -2229,19 +2229,39 @@ def test_push_previews_and_confirms_unless_yes_is_given(
     assert "\033[1;36m" not in cancelled[2]
     assert operations == []
 
-    # Interactive terminal highlights the prompt question; NO_COLOR suppresses it.
+    # Interactive terminal highlights the prompt question and status outcomes;
+    # NO_COLOR suppresses them.
     monkeypatch.delenv("NO_COLOR", raising=False)
     colored_prompt = invoke(
-        ["push", "index.html"], store, stdin="n\n", terminal_progress=True
+        ["push", "index.html"],
+        store,
+        stdin="n\n",
+        terminal_output=True,
+        terminal_progress=True,
     )
     assert colored_prompt[0] == 0
     assert "\033[1;36mPush 1 change to 'prod'? [y/N] \033[0m" in colored_prompt[2]
+    assert colored_prompt[1] == "\033[1;33mPush cancelled.\033[0m\n"
+    colored_complete = invoke(
+        ["push", "index.html", "-y"], store, terminal_output=True
+    )
+    assert colored_complete[0] == 0
+    assert (
+        colored_complete[1]
+        == "\033[1;32mPush complete: 1 change over 1 connection.\033[0m\n"
+    )
+    operations.clear()
     monkeypatch.setenv("NO_COLOR", "1")
     plain_prompt = invoke(
-        ["push", "index.html"], store, stdin="n\n", terminal_progress=True
+        ["push", "index.html"],
+        store,
+        stdin="n\n",
+        terminal_output=True,
+        terminal_progress=True,
     )
     assert plain_prompt[0] == 0
     assert "\033[1;36m" not in plain_prompt[2]
+    assert plain_prompt[1] == "Push cancelled.\n"
     monkeypatch.delenv("NO_COLOR", raising=False)
 
     # EOF without -y fails safely and points to -y/--yes.

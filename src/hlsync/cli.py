@@ -90,6 +90,9 @@ _EntryT = TypeVar("_EntryT")
 
 _RESET = "\033[0m"
 _PROMPT_COLOR = "\033[1;36m"
+_SUCCESS_COLOR = "\033[1;32m"
+_WARNING_COLOR = "\033[1;33m"
+_ERROR_COLOR = "\033[1;31m"
 _DIRECTORY_COLOR = "\033[38;5;75m"
 _EXCLUDED_DIRECTORY_COLOR = "\033[38;5;24m"
 _COLLAPSED_DIRECTORY_COLOR = "\033[3;38;5;24m"
@@ -987,6 +990,21 @@ def _confirm_single_key(
         raise
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, previous)
+
+
+def _style_line(text: str, style: str, output: TextIO | None) -> str:
+    """Apply an ANSI style to text when color output is enabled."""
+    if output is None or not _use_color(output):
+        return text
+    return f"{style}{text}{_RESET}"
+
+
+def _style_first_line(text: str, style: str, output: TextIO) -> str:
+    """Style only the first line of a multi-line outcome message."""
+    if not _use_color(output):
+        return text
+    head, sep, tail = text.partition("\n")
+    return f"{style}{head}{_RESET}{sep}{tail}"
 
 
 def _style_prompt(prompt: str, output: TextIO) -> str:
@@ -3111,7 +3129,11 @@ def _diff(
                 displayed_count += len(lines)
                 if not lines:
                     print(
-                        f"  nothing to {direction} in {display_directory}",
+                        _style_line(
+                            f"  nothing to {direction} in {display_directory}",
+                            _SUCCESS_COLOR,
+                            output,
+                        ),
                         file=output,
                         flush=True,
                     )
@@ -3178,7 +3200,11 @@ def _diff(
     if arguments.pattern_operands and selected_count == 0:
         raise _no_matches_error(arguments, root, selector)
     if displayed_count == 0:
-        print(f"  nothing to {direction}", file=output, flush=True)
+        print(
+            _style_line(f"  nothing to {direction}", _SUCCESS_COLOR, output),
+            file=output,
+            flush=True,
+        )
     for line in _hidden_summary(hidden, arguments, direction):
         print(line, file=output, flush=True)
 
@@ -3274,13 +3300,16 @@ def _format_transfer(
     result: TransferResult,
     *,
     connections: int = 0,
+    output: TextIO | None = None,
 ) -> str:
     direction = result.plan.direction.capitalize()
     if not result.succeeded:
-        return (
+        return _style_line(
             f"{direction} stopped after a failure for profile '{name}': "
             f"{result.changed_count} completed, {result.failed_count} failed, "
-            f"{result.not_started_count} not started."
+            f"{result.not_started_count} not started.",
+            _ERROR_COLOR,
+            output,
         )
     count = result.changed_count
     if count == 0:
@@ -3289,7 +3318,7 @@ def _format_transfer(
             files = result.unchanged_file_count
             noun = "file is" if files == 1 else "files are"
             nothing += f"; {files} {noun} up to date in this scope"
-        lines = [f"{nothing}."]
+        lines = [_style_line(f"{nothing}.", _SUCCESS_COLOR, output)]
     else:
         changes = f"{count} change{'s' if count != 1 else ''}"
         over = (
@@ -3297,7 +3326,13 @@ def _format_transfer(
             if connections
             else ""
         )
-        lines = [f"{direction} complete: {changes}{over}."]
+        lines = [
+            _style_line(
+                f"{direction} complete: {changes}{over}.",
+                _SUCCESS_COLOR,
+                output,
+            )
+        ]
     if result.plan.direction == "pull":
         skipped = [entry for entry in result.plan.entries if entry.action == "skip"]
         if skipped:
@@ -3471,6 +3506,7 @@ def _transfer(
     store: ConfigurationStore,
     stdin: TextIO,
     progress: TextIO,
+    output: TextIO,
 ) -> tuple[str, bool]:
     _, name, profile = _resolve_profile(arguments, store)
     root = _require_local_root(name, profile)
@@ -3518,7 +3554,7 @@ def _transfer(
                 name, arguments, root, local, remote, plan, uploads, stdin, progress
             )
         ):
-            return "Push cancelled.", True
+            return _style_line("Push cancelled.", _WARNING_COLOR, output), True
         feedback = _UploadProgress(progress, uploads)
         if has_work and transport.missing_remote_root:
             transport.create_remote_root()
@@ -3559,6 +3595,7 @@ def _transfer(
         name,
         result,
         connections=len(upload_sessions) + 1 if uploads else 0,
+        output=output,
     )
     if result.succeeded:
         summary = _skipped_summary(arguments, root, plan)
@@ -3666,28 +3703,51 @@ def run(
         } and not _confirm_stripped_operands(
             arguments, configuration_store, stdin, stderr
         ):
-            print("Cancelled.", file=stdout)
+            print(_style_line("Cancelled.", _WARNING_COLOR, stdout), file=stdout)
             return 0
         if arguments.command == "create":
-            message = _create_profile(arguments, configuration_store, stdin, stdout)
-        elif arguments.command == "connect":
-            message = _connect(arguments, configuration_store)
-        elif arguments.command == "update":
-            message = _update_profile(arguments, configuration_store, stdin, stdout)
-        elif arguments.command == "rules":
-            message = (
-                _drop_rules(arguments, configuration_store)
-                if arguments.drop
-                else _list_rules(arguments, configuration_store)
+            message = _style_first_line(
+                _create_profile(arguments, configuration_store, stdin, stdout),
+                _SUCCESS_COLOR,
+                stdout,
             )
+        elif arguments.command == "connect":
+            message = _style_first_line(
+                _connect(arguments, configuration_store),
+                _SUCCESS_COLOR,
+                stdout,
+            )
+        elif arguments.command == "update":
+            updated = _update_profile(arguments, configuration_store, stdin, stdout)
+            style = (
+                _SUCCESS_COLOR if updated.startswith("Updated ") else _WARNING_COLOR
+            )
+            message = _style_first_line(updated, style, stdout)
+        elif arguments.command == "rules":
+            if arguments.drop:
+                message = _style_first_line(
+                    _drop_rules(arguments, configuration_store),
+                    _SUCCESS_COLOR,
+                    stdout,
+                )
+            else:
+                message = _list_rules(arguments, configuration_store)
         elif arguments.command in {"exclude", "include"}:
-            message = _change_rules(
+            changed = _change_rules(
                 arguments,
                 configuration_store,
                 include=arguments.command == "include",
             )
+            style = (
+                _WARNING_COLOR if changed.endswith("are unchanged.") else _SUCCESS_COLOR
+            )
+            message = _style_first_line(changed, style, stdout)
         elif arguments.command == "remove":
-            message = _remove(arguments, configuration_store)
+            message = _style_first_line(
+                _remove(arguments, configuration_store),
+                _SUCCESS_COLOR,
+                stdout,
+            )
         elif arguments.command == "root":
             message = _show_root(arguments, configuration_store)
         elif arguments.command == "cd":
@@ -3696,7 +3756,7 @@ def run(
                 "  Run 'hlsync setup', then open a new terminal."
             )
         elif arguments.command == "setup":
-            message = _setup_shell()
+            message = _style_first_line(_setup_shell(), _SUCCESS_COLOR, stdout)
         elif arguments.command == "profile":
             message = _show_profile(arguments, configuration_store)
         elif arguments.command == "profiles":
@@ -3716,6 +3776,7 @@ def run(
                 configuration_store,
                 stdin,
                 stderr,
+                stdout,
             )
             if not succeeded:
                 exit_status = 1
@@ -3735,7 +3796,8 @@ def run(
         TransportError,
         TransferError,
     ) as error:
-        print(f"hlsync: error: {error}", file=stderr)
+        prefix = _style_line("hlsync: error:", _ERROR_COLOR, stderr)
+        print(f"{prefix} {error}", file=stderr)
         return 1
     if message is not None:
         print(message, file=stdout)
