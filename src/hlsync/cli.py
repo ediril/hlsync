@@ -89,6 +89,7 @@ from hlsync.transport import (
 _EntryT = TypeVar("_EntryT")
 
 _RESET = "\033[0m"
+_PROMPT_COLOR = "\033[1;36m"
 _DIRECTORY_COLOR = "\033[38;5;75m"
 _EXCLUDED_DIRECTORY_COLOR = "\033[38;5;24m"
 _COLLAPSED_DIRECTORY_COLOR = "\033[3;38;5;24m"
@@ -370,7 +371,7 @@ def _resolve_command_name(
                 print(f"  {index}. {command}", file=stdout)
             while True:
                 print(
-                    f"\nChoose a command [1-{len(matches)}]: ",
+                    _style_prompt(f"\nChoose a command [1-{len(matches)}]: ", stdout),
                     end="",
                     file=stdout,
                     flush=True,
@@ -979,6 +980,14 @@ def _confirm_single_key(
         termios.tcsetattr(fd, termios.TCSADRAIN, previous)
 
 
+def _style_prompt(prompt: str, output: TextIO) -> str:
+    """Highlight the question line of an interactive prompt when color is enabled."""
+    if not _use_color(output):
+        return prompt
+    head, sep, tail = prompt.rpartition("\n")
+    return f"{head}{sep}{_PROMPT_COLOR}{tail}{_RESET}"
+
+
 def _confirm(
     prompt: str,
     stdin: TextIO,
@@ -988,14 +997,15 @@ def _confirm(
     eof_message: str = "confirmation requires yes or no",
     single_key: bool = False,
 ) -> bool:
+    rendered = _style_prompt(prompt, stdout)
     if single_key:
         decision = _confirm_single_key(
-            prompt, stdin, stdout, default=default, eof_message=eof_message
+            rendered, stdin, stdout, default=default, eof_message=eof_message
         )
         if decision is not None:
             return decision
     while True:
-        print(prompt, end="", file=stdout, flush=True)
+        print(rendered, end="", file=stdout, flush=True)
         answer = stdin.readline()
         if answer == "":
             raise ConfigurationError(eof_message)
@@ -1047,7 +1057,9 @@ def _create_profile(
             local_root = current_root
         else:
             print(
-                "What local folder should be mapped instead? ",
+                _style_prompt(
+                    "What local folder should be mapped instead? ", stdout
+                ),
                 end="",
                 file=stdout,
                 flush=True,

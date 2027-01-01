@@ -2226,7 +2226,23 @@ def test_push_previews_and_confirms_unless_yes_is_given(
     assert "Planned changes:\n  + index.html\n" in cancelled[2]
     assert "Planned uploads: 1 file · 5 B.\n" in cancelled[2]
     assert "Push 1 change to 'prod'? [y/N] " in cancelled[2]
+    assert "\033[1;36m" not in cancelled[2]
     assert operations == []
+
+    # Interactive terminal highlights the prompt question; NO_COLOR suppresses it.
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    colored_prompt = invoke(
+        ["push", "index.html"], store, stdin="n\n", terminal_progress=True
+    )
+    assert colored_prompt[0] == 0
+    assert "\033[1;36mPush 1 change to 'prod'? [y/N] \033[0m" in colored_prompt[2]
+    monkeypatch.setenv("NO_COLOR", "1")
+    plain_prompt = invoke(
+        ["push", "index.html"], store, stdin="n\n", terminal_progress=True
+    )
+    assert plain_prompt[0] == 0
+    assert "\033[1;36m" not in plain_prompt[2]
+    monkeypatch.delenv("NO_COLOR", raising=False)
 
     # EOF without -y fails safely and points to -y/--yes.
     eof = invoke(["push", "index.html"], store, stdin="")
