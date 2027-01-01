@@ -1241,11 +1241,12 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
     assert "same.txt" not in push_comparison[1]
     assert "debug.log" not in push_comparison[1]
     assert push_comparison[1].endswith(
-        "Not shown: 1 excluded\n  -a shows everything\n"
+        "Not shown: 1 excluded\n  Use -a to show everything\n"
     )
     assert invoke(["diff", "."], store)[1].endswith(
         "Not shown: 1 excluded\n"
-        "  -x includes local exclusions · -a shows everything\n"
+        "  Use -x to include local exclusions\n"
+        "  Use -a to show everything\n"
     )
     shown_exclusions = invoke(["diff", "-a"], store)
     assert " x     debug.log\n" in shown_exclusions[1]
@@ -1281,7 +1282,10 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
     kept_comparison = invoke(["diff"], store, terminal_output=True)
     assert "Options:" not in kept_comparison[2]
     assert "deployed.html" not in kept_comparison[1]
-    assert "-p previews deleting remote-only · -a shows everything\n" in (
+    assert (
+        "  Use -p to preview deleting remote-only\n"
+        "  Use -a to show everything\n"
+    ) in (
         kept_comparison[1]
     )
     retained_line = (
@@ -1427,7 +1431,7 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
     assert push_result[1] == (
         "Push complete: 3 changes over 2 connections.\n"
         "Skipped: 1 excluded\n"
-        "  -x includes local exclusions\n"
+        "  Use -x to include local exclusions\n"
     )
     assert operations[0] == ("mkdir", "src")
     assert sorted(operations[1:]) == [
@@ -1474,14 +1478,14 @@ def test_current_profile_inference_drives_connect_and_tree_listings(
     assert pruned_exclusion[1] == (
         "  Nothing to push.\n"
         "Skipped: 1 excluded\n"
-        "  -x includes local exclusions\n"
+        "  Use -x to include local exclusions\n"
     )
     retained_push = invoke(["push", "deployed.html"], store)
     assert "Pushing changes..." not in retained_push[2]
     assert retained_push[1] == (
         "  Nothing to push.\n"
         "Skipped: 1 remote-only\n"
-        "  -p deletes remote-only\n"
+        "  Use -p to delete remote-only\n"
     )
     pull_result = invoke(["pull", "deployed.html"], store)
     assert pull_result[0] == 0
@@ -1707,7 +1711,8 @@ def test_prune_deletes_excluded_paths_only_with_include_excluded(
     assert invoke(["diff", "-p", ".env", "old.log"], store)[1] == (
         "  nothing to push\n"
         "Not shown: 2 excluded\n"
-        "  -x includes local exclusions · -a shows everything\n"
+        "  Use -x to include local exclusions\n"
+        "  Use -a to show everything\n"
     )
     # -x compares them as included: the local copy updates, the remote-only
     # copy is pruned.
@@ -1812,7 +1817,9 @@ def test_remote_rules_are_declarative_sync_boundaries(tmp_path, monkeypatch) -> 
     assert comparison[1] == " #   future-dir/ ▸\n"
     assert listed == ["."]
     assert invoke(["diff"], store)[1] == (
-        "  nothing to push\nNot shown: 1 remote-excluded\n  -a shows everything\n"
+        "  nothing to push\n"
+        "Not shown: 1 remote-excluded\n"
+        "  Use -a to show everything\n"
     )
     listed.clear()
 

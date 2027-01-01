@@ -655,7 +655,8 @@ def test_cli_shallow_scope_and_recursive_defaults_over_ftps(
     assert "orphan" not in output
     assert output.endswith(
         "Not shown: 1 remote-only\n"
-        "  -p previews deleting remote-only · -a shows everything\n"
+        "  Use -p to preview deleting remote-only\n"
+        "  Use -a to show everything\n"
     )
     assert visited == [".", "nested"]
     output, _ = invoke(["diff", "-p"])
@@ -806,7 +807,7 @@ def test_cli_include_excluded_transfers_excluded_paths_over_ftps(
     assert output.getvalue() == (
         "  Nothing to push.\n"
         "Skipped: 1 excluded\n"
-        "  -x includes local exclusions\n"
+        "  Use -x to include local exclusions\n"
     )
     assert (remote_root / "cache/sub/page.txt").read_text() == "remote!"
 

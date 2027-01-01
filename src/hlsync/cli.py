@@ -3200,18 +3200,17 @@ def _hidden_summary(
     hints = []
     # Offered only for named paths: a bare -x would take in every excluded file.
     if "excluded" in hidden and arguments.pattern_operands:
-        hints.append("-x includes local exclusions")
+        hints.append("Use -x to include local exclusions")
     if "remote-only" in hidden and direction == "push" and not arguments.prune:
         hints.append(
-            "-p previews deleting remote-only"
+            "Use -p to preview deleting remote-only"
             if diff
-            else "-p deletes remote-only"
+            else "Use -p to delete remote-only"
         )
     if diff:
-        hints.append("-a shows everything")
+        hints.append("Use -a to show everything")
     lines = [f"{'Not shown' if diff else 'Skipped'}: {counts}"]
-    if hints:
-        lines.append(f"  {' · '.join(hints)}")
+    lines.extend(f"  {hint}" for hint in hints)
     return tuple(lines)
 
 

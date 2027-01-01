@@ -37,7 +37,8 @@ option that would show some of it:
 
 ```text
 Not shown: 11 excluded, 3 remote-excluded, 3 remote-only
-  -p previews deleting remote-only · -a shows everything
+  Use -p to preview deleting remote-only
+  Use -a to show everything
 ```
 
 ```console
@@ -51,7 +52,7 @@ preview deleting one remote-only file.
 
 Naming a path does not lift an exclusion: a file inside an excluded or
 Git-ignored folder stays excluded even when you name its folder. When named
-paths hide excluded files, the footer also offers `-x includes local
+paths hide excluded files, the footer also offers `Use -x to include local
 exclusions`. Use it with the same paths, as in
 `hlsync push -x notes/wp-content/mu-plugins/`, or add an include rule so the
 folder always deploys.
