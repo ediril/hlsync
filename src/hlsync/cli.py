@@ -187,6 +187,15 @@ def _add_included_only_argument(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_yes_argument(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "-y",
+        "--yes",
+        action="store_true",
+        help="answer yes to confirmation prompts",
+    )
+
+
 def _active_options(arguments: argparse.Namespace) -> str | None:
     options: list[str] = []
     if getattr(arguments, "remote", False):
@@ -473,6 +482,7 @@ def build_parser() -> argparse.ArgumentParser:
         "profile_name", metavar="PROFILE", help="new profile name"
     )
     _add_profile_options(create_parser, creating=True)
+    _add_yes_argument(create_parser)
 
     connect_parser = subparsers.add_parser(
         "connect",
@@ -511,6 +521,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="profile name; inferred from the current directory when omitted",
     )
     _add_profile_options(update_parser, creating=False)
+    _add_yes_argument(update_parser)
 
     rule_change_help = {
         "exclude": "exclude paths from synchronization",
@@ -578,6 +589,7 @@ def build_parser() -> argparse.ArgumentParser:
             action="store_true",
             help="accept several space-separated paths",
         )
+        _add_yes_argument(rule_parser)
 
     rules_parser = subparsers.add_parser(
         "rules",
@@ -721,6 +733,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="include descendants of the selected directories",
     )
     _add_included_only_argument(list_parser)
+    _add_yes_argument(list_parser)
 
     diff_parser = subparsers.add_parser(
         "diff",
@@ -776,6 +789,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="show remote-only paths as deleted, as push --prune would",
     )
+    _add_yes_argument(diff_parser)
     transfer_help = {
         "push": "upload local changes to the remote profile",
         "pull": "replace changed local files from the remote profile",
@@ -840,12 +854,6 @@ def build_parser() -> argparse.ArgumentParser:
                     f"(1-{MAX_UPLOAD_JOBS}, default {DEFAULT_UPLOAD_JOBS})"
                 ),
             )
-            transfer_parser.add_argument(
-                "-y",
-                "--yes",
-                action="store_true",
-                help="push without asking for confirmation",
-            )
         else:
             transfer_parser.add_argument(
                 "-r", "--recursive", action="store_true",
@@ -856,6 +864,7 @@ def build_parser() -> argparse.ArgumentParser:
             action="store_true",
             help="overwrite destination files that are not older than the source",
         )
+        _add_yes_argument(transfer_parser)
 
     subparsers.add_parser(
         "setup",
@@ -1053,7 +1062,7 @@ def _create_profile(
             f"Map current directory '{current_root}' to folder "
             f"'{profile.remote_root}' on {profile.host}? [Y/n] "
         )
-        if _confirm(prompt, stdin, stdout, default=True):
+        if arguments.yes or _confirm(prompt, stdin, stdout, default=True):
             local_root = current_root
         else:
             print(
@@ -1315,7 +1324,7 @@ def _update_profile(
 
     configuration.set_profile(name, candidate)
     prompt = "\n".join((f"Update profile '{name}'?", *changes, "Continue? [y/N] "))
-    if not _confirm(prompt, stdin, stdout, default=False):
+    if not arguments.yes and not _confirm(prompt, stdin, stdout, default=False):
         return f"Kept profile '{name}' unchanged."
     store.save(configuration)
     return "\n".join((f"Updated profile '{name}':", *changes))
@@ -1932,8 +1941,9 @@ def _confirm_stripped_operands(
         )
     ):
         return True
+    yes = getattr(arguments, "yes", False)
     is_terminal = getattr(stdin, "isatty", None)
-    if not callable(is_terminal) or not is_terminal():
+    if not yes and (not callable(is_terminal) or not is_terminal()):
         return True
 
     _, name, profile = _resolve_profile(arguments, store)
@@ -1962,6 +1972,20 @@ def _confirm_stripped_operands(
         return True
 
     repeated_prefixes = {repeated for _, repeated in rewrites}
+    if yes:
+        if len(rewrites) == 1:
+            suggestion, repeated = rewrites[0]
+            print(
+                f"Already inside '{repeated}'; using '{suggestion}'.",
+                file=progress,
+                flush=True,
+            )
+        else:
+            joined = ", ".join(f"'{suggestion}'" for suggestion, _ in rewrites)
+            print(f"Using stripped paths: {joined}.", file=progress, flush=True)
+        arguments.pattern_operands = rewritten_tokens
+        return True
+
     lines: list[str] = []
     if len(repeated_prefixes) == 1:
         repeated = next(iter(repeated_prefixes))

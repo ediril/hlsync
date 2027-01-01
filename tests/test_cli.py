@@ -2645,6 +2645,37 @@ def test_interactive_prompt_strips_repeated_prefix_and_continues(
     assert uploads == ["notes/sitemap.php"]
     uploads.clear()
 
+    # -y answers yes to both the stripped-prefix prompt and the push prompt.
+    connections = 0
+    auto_push = run_on_pty(["push", "_public_html_/notes/sitemap.php", "-y"], [])
+    assert auto_push[0] == 0
+    assert auto_push[1] == "Push complete: 1 change over 1 connection.\n"
+    assert (
+        "Already inside '_public_html_'; using 'notes/sitemap.php'.\n"
+        in auto_push[2]
+    )
+    assert "[y/N]" not in auto_push[2]
+    assert connections == 1
+    assert uploads == ["notes/sitemap.php"]
+    uploads.clear()
+
+    # -y also skips confirmation prompts on list, create, and update.
+    auto_list = invoke(["list", "_public_html_/notes/sitemap.php", "-y"], store)
+    assert auto_list[0] == 0
+    assert "sitemap.php" in auto_list[1]
+
+    other = tmp_path / "other"
+    other.mkdir()
+    monkeypatch.chdir(other)
+    auto_create = invoke(
+        ["create", "other", "--host", "ftp.example.com", "-y"], store, stdin=""
+    )
+    assert auto_create[0] == 0
+    auto_update = invoke(["update", "other", "-r", "/alt", "-y"], store, stdin="")
+    assert auto_update[0] == 0
+    assert store.load().profiles["other"].remote_root == "/alt"
+    monkeypatch.chdir(public_html)
+
     # Mixed operands keep valid paths and rewrite only repeated-prefix ones.
     listed = run_on_pty(
         ["list", "index.html", "_public_html_/notes/sitemap.php"], [b"y"]
