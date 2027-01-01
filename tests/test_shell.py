@@ -101,6 +101,7 @@ def test_setup_function_changes_directory_and_passes_other_commands(
     script = (
         "set -u\n"
         f"source '{startup}'\n"
+        f"source '{startup}'\n"
         f"hlsync create prod --host h -r /site --local-root '{site}' >/dev/null\n"
         "hlsync cd prod && pwd\n"
         "hlsync cd --help | head -n 1\n"
@@ -340,3 +341,39 @@ def test_installed_completion_in_real_shells(tmp_path, monkeypatch, shell):
             f"FILES:-W|{site.resolve()}",
             "FILES:-/",
         ]
+
+
+def test_zsh_setup_passes_unquoted_wildcards_to_hlsync(tmp_path, monkeypatch):
+    executable = shutil.which("zsh")
+    if executable is None:
+        pytest.skip("zsh is not installed")
+    public_html = tmp_path / "site" / "_public_html_"
+    notes = public_html / "notes"
+    notes.mkdir(parents=True)
+    (notes / "sitemap.php").write_text("<?php\n")
+    store = ConfigurationStore(tmp_path / ".hlsync" / "configs.json")
+    add_profile(store, "prod", public_html)
+    bin_directory = installed_program(tmp_path)
+    assert setup(monkeypatch, tmp_path, shell=executable)[0] == 0
+    startup = tmp_path / ".zshrc"
+
+    # Evaluate the command after sourcing so zsh expands the noglob alias.
+    script = (
+        f"source '{startup}'\n"
+        "eval 'hlsync list _public_html_/notes/*.php -y'\n"
+    )
+    environment = {
+        **os.environ,
+        "HOME": str(tmp_path),
+        "PATH": f"{bin_directory}:{os.environ['PATH']}",
+    }
+    result = subprocess.run(
+        [executable, "-c", script],
+        cwd=public_html,
+        capture_output=True,
+        text=True,
+        env=environment,
+        check=True,
+    )
+    assert "sitemap.php" in result.stdout
+    assert "Already inside '_public_html_'; using 'notes/*.php'." in result.stderr

@@ -1915,23 +1915,36 @@ def _format_tree_listing(
 
 def _strip_repeated_prefix(operand: str, cwd: Path) -> tuple[str, str] | None:
     """Return (stripped, repeated) if operand repeats trailing cwd folder(s)."""
-    if not operand or "*" in operand or operand == "." or operand.startswith("/"):
+    if not operand or operand == "." or operand.startswith("/"):
         return None
     parts = PurePosixPath(operand).parts
     if not parts or ".." in parts:
         return None
-    if cwd.joinpath(*parts).exists():
+    wildcard_index = next(
+        (index for index, part in enumerate(parts) if "*" in part),
+        len(parts),
+    )
+    fixed_parts = parts[:wildcard_index]
+    if not fixed_parts:
+        return None
+    has_wildcard = wildcard_index < len(parts)
+    if has_wildcard:
+        if cwd.joinpath(*fixed_parts).is_dir():
+            return None
+    elif cwd.joinpath(*fixed_parts).exists():
         return None
     cwd_parts = tuple(part for part in cwd.parts if part not in {"/", "\\"})
-    max_overlap = min(len(parts), len(cwd_parts))
+    max_overlap = min(len(fixed_parts), len(cwd_parts))
     for overlap in range(max_overlap, 0, -1):
-        if parts[:overlap] != cwd_parts[-overlap:]:
+        if fixed_parts[:overlap] != cwd_parts[-overlap:]:
             continue
-        remainder = parts[overlap:]
-        candidate_path = cwd.joinpath(*remainder) if remainder else cwd
-        if candidate_path.exists():
+        remainder_fixed = fixed_parts[overlap:]
+        candidate_path = cwd.joinpath(*remainder_fixed) if remainder_fixed else cwd
+        exists = candidate_path.is_dir() if has_wildcard else candidate_path.exists()
+        if exists:
+            remainder = parts[overlap:]
             suggestion = PurePosixPath(*remainder).as_posix() if remainder else "."
-            repeated = PurePosixPath(*parts[:overlap]).as_posix()
+            repeated = PurePosixPath(*fixed_parts[:overlap]).as_posix()
             return suggestion, repeated
     return None
 

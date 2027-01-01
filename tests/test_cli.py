@@ -2549,6 +2549,25 @@ def test_no_matches_suggests_stripping_repeated_working_directory_prefix(
         "    notes/sitemap.php\n"
     )
 
+    # Wildcard patterns repeating the current root folder also suggest stripping.
+    monkeypatch.chdir(public_html)
+    status, _, error = invoke(["list", "_public_html_/notes/*.php"], store)
+    assert status == 1
+    assert error == (
+        "hlsync: error: no matching paths: _public_html_/notes/*.php\n"
+        "  Already inside '_public_html_'.\n"
+        "  Did you mean:\n"
+        "    notes/*.php\n"
+    )
+    status, _, error = invoke(["list", "_public_html_/*.php"], store)
+    assert status == 1
+    assert error == (
+        "hlsync: error: no matching paths: _public_html_/*.php\n"
+        "  Already inside '_public_html_'.\n"
+        "  Did you mean:\n"
+        "    *.php\n"
+    )
+
     # Genuinely missing paths get no suggestion and no internal /** expansion.
     status, _, error = invoke(["prod", "list", "missing.php"], store)
     assert status == 1
@@ -2695,6 +2714,17 @@ def test_interactive_prompt_strips_repeated_prefix_and_continues(
     assert auto_update[0] == 0
     assert store.load().profiles["other"].remote_root == "/alt"
     monkeypatch.chdir(public_html)
+
+    # Wildcards with a repeated prefix prompt and strip interactively too.
+    wildcard_list = run_on_pty(["list", "_public_html_/notes/*.php"], [b"y"])
+    assert wildcard_list[0] == 0
+    assert (
+        "Already inside '_public_html_'.\n"
+        "Did you mean:\n"
+        "  notes/*.php\n"
+        "Use this path instead? [y/N] y\n"
+    ) in wildcard_list[2]
+    assert "sitemap.php" in wildcard_list[1]
 
     # Mixed operands keep valid paths and rewrite only repeated-prefix ones.
     listed = run_on_pty(

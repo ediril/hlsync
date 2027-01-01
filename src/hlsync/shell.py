@@ -14,8 +14,9 @@ END = "# <<< hlsync shell setup <<<"
 
 # A program cannot change its parent shell's directory, so 'cd' is handled by
 # this function; flags (such as --help) and every other command pass through.
+# 'function hlsync {' avoids zsh alias expansion when re-sourcing with noglob.
 FUNCTION = """# Lets 'hlsync cd [PROFILE]' change to a profile's local root.
-hlsync() {
+function hlsync {
   if [ "${1:-}" = cd ]; then
     case "${2:-}" in
       -*) command hlsync "$@"; return ;;
@@ -37,7 +38,9 @@ hlsync() {
 # means directories; stdout optionally names a base directory (for a profile
 # prefix or --resume).
 COMPLETION = {
-    "zsh": """# Completes commands, profiles, options, and paths.
+    "zsh": """# Let hlsync handle wildcards itself instead of failing on zsh nomatch.
+alias hlsync='noglob hlsync'
+# Completes commands, profiles, options, and paths.
 _hlsync() {
   local output rc
   output="$(command hlsync __complete "${(@Q)words[2,CURRENT]}" 2>/dev/null)"

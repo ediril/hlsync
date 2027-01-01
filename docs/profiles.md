@@ -106,8 +106,10 @@ and as a leading `PROFILE COMMAND` prefix), options and option choices such as
 `--protocol`, and local paths. With a leading profile prefix such as
 `hlsync staging push <Tab>`, Tab completes paths inside that profile's local
 root even from outside it. Completion stays local and never connects to a
-remote server. In zsh, completion requires zsh's completion system (`compinit`,
-already enabled by Oh My Zsh and most zsh configurations).
+remote server. In zsh, `hlsync setup` also aliases `hlsync` with `noglob` so
+wildcards such as `*.php` reach `hlsync` directly without quotes, and
+completion requires zsh's completion system (`compinit`, already enabled by Oh
+My Zsh and most zsh configurations).
 
 A program cannot change its shell's directory, so `cd` needs that function;
 without it, `hlsync cd` explains how to run `setup`. The function only handles
