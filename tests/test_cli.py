@@ -2474,7 +2474,8 @@ def test_no_matches_suggests_stripping_repeated_working_directory_prefix(
         assert status == 1
         assert error.endswith(
             "hlsync: error: no matching paths: _public_html_/notes/sitemap.php\n"
-            "  Already inside '_public_html_' — did you mean:\n"
+            "  Already inside '_public_html_'.\n"
+            "  Did you mean:\n"
             "    notes/sitemap.php\n"
         )
 
@@ -2483,7 +2484,8 @@ def test_no_matches_suggests_stripping_repeated_working_directory_prefix(
     assert status == 1
     assert error == (
         "hlsync: error: no matching paths: _public_html_\n"
-        "  Already inside '_public_html_' — did you mean:\n"
+        "  Already inside '_public_html_'.\n"
+        "  Did you mean:\n"
         "    .\n"
     )
 
@@ -2493,7 +2495,8 @@ def test_no_matches_suggests_stripping_repeated_working_directory_prefix(
     assert status == 1
     assert error == (
         "hlsync: error: no matching paths: _public_html_/notes/sitemap.php\n"
-        "  Already inside '_public_html_/notes' — did you mean:\n"
+        "  Already inside '_public_html_/notes'.\n"
+        "  Did you mean:\n"
         "    sitemap.php\n"
     )
 
@@ -2505,7 +2508,8 @@ def test_no_matches_suggests_stripping_repeated_working_directory_prefix(
     assert status == 1
     assert error == (
         "hlsync: error: no matching paths: _public_html_/notes/sitemap.php\n"
-        "  Already inside '_public_html_' — did you mean:\n"
+        "  Already inside '_public_html_'.\n"
+        "  Did you mean:\n"
         "    notes/sitemap.php\n"
     )
 
@@ -2607,7 +2611,8 @@ def test_interactive_prompt_strips_repeated_prefix_and_continues(
     assert declined[0] == 0
     assert declined[1] == "Cancelled.\n"
     assert (
-        "Already inside '_public_html_' — did you mean:\n"
+        "Already inside '_public_html_'.\n"
+        "Did you mean:\n"
         "  notes/sitemap.php\n"
         "Use this path instead? [y/N] n\n"
     ) in declined[2]

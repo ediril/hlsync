@@ -1950,12 +1950,12 @@ def _confirm_stripped_operands(
         return True
 
     repeated_prefixes = {repeated for _, repeated in rewrites}
+    lines: list[str] = []
     if len(repeated_prefixes) == 1:
         repeated = next(iter(repeated_prefixes))
-        heading = f"Already inside '{repeated}' — did you mean:"
-    else:
-        heading = "Did you mean:"
-    lines = [heading, *(f"  {suggestion}" for suggestion, _ in rewrites)]
+        lines.append(f"Already inside '{repeated}'.")
+    lines.append("Did you mean:")
+    lines.extend(f"  {suggestion}" for suggestion, _ in rewrites)
     noun = "this path" if len(rewrites) == 1 else "these paths"
     lines.append(f"Use {noun} instead? [y/N] ")
     if not _confirm(
@@ -1999,7 +1999,8 @@ def _no_matches_error(
         suggestion, repeated = suggestions[0]
         return SelectionError(
             f"{base}\n"
-            f"  Already inside '{repeated}' — did you mean:\n"
+            f"  Already inside '{repeated}'.\n"
+            "  Did you mean:\n"
             f"    {suggestion}"
         )
     if suggestions:
