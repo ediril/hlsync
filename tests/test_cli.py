@@ -2506,3 +2506,129 @@ def test_no_matches_suggests_stripping_repeated_working_directory_prefix(
     status, _, error = invoke(["prod", "list", "missing.php"], store)
     assert status == 1
     assert error == "hlsync: error: no matching paths: missing.php\n"
+
+
+def test_interactive_prompt_strips_repeated_prefix_and_continues(
+    tmp_path, monkeypatch
+) -> None:
+    pty = pytest.importorskip("pty")
+    store = ConfigurationStore(tmp_path / "configs.json")
+    public_html = tmp_path / "site" / "_public_html_"
+    notes = public_html / "notes"
+    notes.mkdir(parents=True)
+    (notes / "sitemap.php").write_text("<?php\n", encoding="utf-8")
+    (public_html / "index.html").write_text("hi\n", encoding="utf-8")
+    monkeypatch.chdir(public_html)
+    assert (
+        invoke(
+            [
+                "create",
+                "prod",
+                "--host",
+                "ftp.example.com",
+                "--remote-root",
+                "/site",
+                "--local-root",
+                str(public_html),
+            ],
+            store,
+        )[0]
+        == 0
+    )
+
+    connections = 0
+    uploads: list[str] = []
+
+    class StubTransport:
+        reads_file_metadata_separately = False
+        server_software = None
+        missing_remote_root = False
+        remote_root = "/site"
+
+        def __init__(self, profile):
+            del profile
+
+        def __enter__(self):
+            nonlocal connections
+            connections += 1
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+        def snapshot(self, rules, selector=None, **kwargs):
+            del rules, selector, kwargs
+            return TreeSnapshot()
+
+        def make_directory(self, path):
+            del path
+
+        def upload_file(self, source, path, **kwargs):
+            del source, kwargs
+            uploads.append(path)
+
+    monkeypatch.setattr("hlsync.cli.ExplicitFTPSTransport", StubTransport)
+
+    def run_on_pty(argv: list[str], responses: list[bytes]) -> tuple[int, str, str]:
+        master, slave = pty.openpty()
+        pending = list(responses)
+
+        class KeypressOnPrompt(io.StringIO):
+            def write(self, text: str) -> int:
+                written = super().write(text)
+                if "[y/N] " in text and pending:
+                    os.write(master, pending.pop(0))
+                return written
+
+        try:
+            with os.fdopen(slave, "r", encoding="utf-8") as tty_in:
+                stdout = io.StringIO()
+                stderr = KeypressOnPrompt()
+                status = run(
+                    argv,
+                    store=store,
+                    stdin=tty_in,
+                    stdout=stdout,
+                    stderr=stderr,
+                )
+                return status, stdout.getvalue(), stderr.getvalue()
+        finally:
+            os.close(master)
+
+    # Declining cancels before opening any remote connection.
+    declined = run_on_pty(["push", "_public_html_/notes/sitemap.php"], [b"n"])
+    assert declined[0] == 0
+    assert declined[1] == "Cancelled.\n"
+    assert (
+        "Already inside '_public_html_' — did you mean:\n"
+        "  notes/sitemap.php\n"
+        "Use this path instead? [y/N] n\n"
+    ) in declined[2]
+    assert connections == 0
+    assert uploads == []
+
+    # Accepting strips the prefix, connects once, and pushes the stripped path.
+    accepted = run_on_pty(
+        ["push", "_public_html_/notes/sitemap.php"], [b"y", b"y"]
+    )
+    assert accepted[0] == 0
+    assert accepted[1] == "Push complete: 1 change over 1 connection.\n"
+    assert connections == 1
+    assert uploads == ["notes/sitemap.php"]
+    uploads.clear()
+
+    # Mixed operands keep valid paths and rewrite only repeated-prefix ones.
+    listed = run_on_pty(
+        ["list", "index.html", "_public_html_/notes/sitemap.php"], [b"y"]
+    )
+    assert listed[0] == 0
+    assert "index.html" in listed[1] and "sitemap.php" in listed[1]
+
+    # If the nested path genuinely exists locally, no prompt is shown.
+    nested = public_html / "_public_html_" / "notes"
+    nested.mkdir(parents=True)
+    (nested / "sitemap.php").write_text("nested\n", encoding="utf-8")
+    genuine = run_on_pty(["list", "_public_html_/notes/sitemap.php"], [])
+    assert genuine[0] == 0
+    assert "[y/N]" not in genuine[2]
+    assert "sitemap.php" in genuine[1]

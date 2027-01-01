@@ -1874,6 +1874,102 @@ def _format_tree_listing(
     return "\n".join(lines)
 
 
+def _strip_repeated_prefix(operand: str, cwd: Path) -> tuple[str, str] | None:
+    """Return (stripped, repeated) if operand repeats trailing cwd folder(s)."""
+    if not operand or "*" in operand or operand == "." or operand.startswith("/"):
+        return None
+    parts = PurePosixPath(operand).parts
+    if not parts or ".." in parts:
+        return None
+    if cwd.joinpath(*parts).exists():
+        return None
+    cwd_parts = tuple(part for part in cwd.parts if part not in {"/", "\\"})
+    max_overlap = min(len(parts), len(cwd_parts))
+    for overlap in range(max_overlap, 0, -1):
+        if parts[:overlap] != cwd_parts[-overlap:]:
+            continue
+        remainder = parts[overlap:]
+        candidate_path = cwd.joinpath(*remainder) if remainder else cwd
+        if candidate_path.exists():
+            suggestion = PurePosixPath(*remainder).as_posix() if remainder else "."
+            repeated = PurePosixPath(*parts[:overlap]).as_posix()
+            return suggestion, repeated
+    return None
+
+
+def _confirm_stripped_operands(
+    arguments: argparse.Namespace,
+    store: ConfigurationStore,
+    stdin: TextIO,
+    progress: TextIO,
+) -> bool:
+    """Prompt on a TTY to strip a repeated cwd prefix before running the command.
+
+    Returns False when the user declines (cancelling the command). Non-TTY
+    callers skip prompting and receive the existing error hint if nothing matches.
+    """
+    raw_operands = getattr(arguments, "pattern_operands", None)
+    if not raw_operands:
+        return True
+    if (
+        getattr(arguments, "common_rules", False)
+        or getattr(arguments, "anywhere", False)
+        or (
+            arguments.command in {"exclude", "include"}
+            and getattr(arguments, "remote", False)
+        )
+    ):
+        return True
+    is_terminal = getattr(stdin, "isatty", None)
+    if not callable(is_terminal) or not is_terminal():
+        return True
+
+    _, name, profile = _resolve_profile(arguments, store)
+    root = _require_local_root(name, profile)
+    cwd = _effective_current_directory(arguments, root)
+
+    rewritten_tokens: list[str] = []
+    rewrites: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for token in raw_operands:
+        parts_out: list[str] = []
+        for item in token.split(","):
+            normalized = item.strip()
+            match = _strip_repeated_prefix(normalized, cwd)
+            if match is None:
+                parts_out.append(item)
+                continue
+            suggestion, repeated = match
+            parts_out.append(suggestion)
+            if suggestion not in seen:
+                seen.add(suggestion)
+                rewrites.append((suggestion, repeated))
+        rewritten_tokens.append(",".join(parts_out))
+
+    if not rewrites:
+        return True
+
+    repeated_prefixes = {repeated for _, repeated in rewrites}
+    if len(repeated_prefixes) == 1:
+        repeated = next(iter(repeated_prefixes))
+        heading = f"Already inside '{repeated}' — did you mean:"
+    else:
+        heading = "Did you mean:"
+    lines = [heading, *(f"  {suggestion}" for suggestion, _ in rewrites)]
+    noun = "this path" if len(rewrites) == 1 else "these paths"
+    lines.append(f"Use {noun} instead? [y/N] ")
+    if not _confirm(
+        "\n".join(lines),
+        stdin,
+        progress,
+        default=False,
+        single_key=True,
+    ):
+        return False
+    arguments.pattern_operands = rewritten_tokens
+    return True
+
+
 def _no_matches_error(
     arguments: argparse.Namespace,
     root: Path,
@@ -1889,28 +1985,16 @@ def _no_matches_error(
     if not operands:
         return SelectionError(base)
     cwd = _effective_current_directory(arguments, root)
-    cwd_parts = tuple(part for part in cwd.parts if part not in {"/", "\\"})
     suggestions: list[tuple[str, str]] = []
     seen: set[str] = set()
     for operand in operands:
-        if "*" in operand or operand == ".":
+        match = _strip_repeated_prefix(operand, cwd)
+        if match is None:
             continue
-        parts = PurePosixPath(operand).parts
-        max_overlap = min(len(parts), len(cwd_parts))
-        for overlap in range(max_overlap, 0, -1):
-            if parts[:overlap] != cwd_parts[-overlap:]:
-                continue
-            remainder = parts[overlap:]
-            candidate_path = cwd.joinpath(*remainder) if remainder else cwd
-            if candidate_path.exists():
-                suggestion = (
-                    PurePosixPath(*remainder).as_posix() if remainder else "."
-                )
-                if suggestion not in seen:
-                    seen.add(suggestion)
-                    repeated = PurePosixPath(*parts[:overlap]).as_posix()
-                    suggestions.append((suggestion, repeated))
-                break
+        suggestion, repeated = match
+        if suggestion not in seen:
+            seen.add(suggestion)
+            suggestions.append((suggestion, repeated))
     if len(suggestions) == 1:
         suggestion, repeated = suggestions[0]
         return SelectionError(
@@ -3536,6 +3620,18 @@ def run(
     exit_status = 0
     try:
         _validate_profile_prefix(arguments)
+        if arguments.command in {
+            "exclude",
+            "include",
+            "list",
+            "diff",
+            "push",
+            "pull",
+        } and not _confirm_stripped_operands(
+            arguments, configuration_store, stdin, stderr
+        ):
+            print("Cancelled.", file=stdout)
+            return 0
         if arguments.command == "create":
             message = _create_profile(arguments, configuration_store, stdin, stdout)
         elif arguments.command == "connect":

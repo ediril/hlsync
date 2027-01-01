@@ -13,6 +13,7 @@ tmp/
 .DS_Store
 *.db
 *.bak
+agy-session
 
 *.png
 !website/assets/favicon-32x32.png
